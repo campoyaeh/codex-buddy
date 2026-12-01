@@ -81,7 +81,22 @@ typedef NS_ENUM(NSInteger, InputMirrorItemKind) {
     InputMirrorItemKindAgent,
     InputMirrorItemKindContext,
     InputMirrorItemKindNativeHandoff,
+    InputMirrorItemKindHistoryAction,
 };
+
+FOUNDATION_EXPORT const NSTimeInterval InputMirrorHistoryRetentionSeconds;
+
+@interface InputMirrorHistoryEntry : NSObject
+@property(nonatomic, copy) NSString *identifier;
+@property(nonatomic, copy) NSString *text;
+@property(nonatomic, copy) NSString *appName;
+@property(nonatomic, copy) NSString *bundleID;
+@property(nonatomic) NSTimeInterval createdAt;
+@property(nonatomic) NSTimeInterval updatedAt;
+@property(nonatomic) BOOL wasSent;
+@property(nonatomic, copy) NSString *scopeKey;
+@property(nonatomic, copy) NSString *scopeStrength;
+@end
 
 @interface InputMirrorSkillItem : NSObject
 @property(nonatomic, copy) NSString *name;
@@ -176,12 +191,16 @@ FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *InputMirrorFilterSkills(NSArr
 @property(nonatomic, copy, nullable) void (^onNativeSlashHandoffShortcut)(void);
 @property(nonatomic, copy, nullable) void (^onNativeMentionHandoffShortcut)(void);
 @property(nonatomic, copy, nullable) void (^onOpenAttachmentPickerShortcut)(void);
+@property(nonatomic, copy, nullable) void (^onToggleHistoryShortcut)(void);
+@property(nonatomic, copy, nullable) NSMenu * _Nullable (^onBuildHistoryContextMenu)(NSMenu * _Nullable baseMenu);
 @property(nonatomic, copy, nullable) BOOL (^onPasteFileURLs)(NSArray<NSURL *> *urls);
 @property(nonatomic, copy, nullable) BOOL (^onPasteImage)(NSImage *image);
 @property(nonatomic, copy, nullable) void (^onDragHoverChanged)(BOOL hovering);
 @end
 
 @interface InputMirrorController : NSObject <NSWindowDelegate, NSTextViewDelegate>
+@property(nonatomic, copy, readonly) NSDictionary *axNotificationDiagnostics;
+@property(nonatomic, copy) void (^onHistorySaveError)(NSError *error);
 @property(nonatomic) BOOL enabled;
 @property(nonatomic) BOOL previewMode;
 @property(nonatomic) BOOL excludeIDEs;
@@ -189,6 +208,8 @@ FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *InputMirrorFilterSkills(NSArr
 @property(nonatomic) InputMirrorStyle style;
 @property(nonatomic, readonly) BOOL visible;
 @property(nonatomic, readonly) BOOL skillMenuVisible;
+@property(nonatomic, readonly) NSUInteger visibleSkillMenuRowCount;
+@property(nonatomic, readonly) BOOL explicitlyDismissed;
 @property(nonatomic, copy, readonly) NSString *activeSkillMenuCategoryKey;
 @property(nonatomic, copy, readonly) NSArray<NSString *> *availableSkillMenuCategories;
 @property(nonatomic, copy, readonly) NSSet<NSString *> *confirmedChipTokens;
@@ -196,6 +217,13 @@ FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *InputMirrorFilterSkills(NSArr
 @property(nonatomic, readonly) BOOL lastNativeHandoffAutoConfirmed;
 @property(nonatomic, readonly) BOOL awaitingUserClickAfterJump;
 @property(nonatomic, readonly) BOOL hasUnsyncedEdits;
+@property(nonatomic, readonly) BOOL historyPanelVisible;
+@property(nonatomic, readonly) BOOL hasUnreadArchivedDraft;
+@property(nonatomic, copy) NSString *historyStoragePath;
+@property(nonatomic, copy, readonly) NSArray<InputMirrorHistoryEntry *> *historyEntries;
+@property(nonatomic, copy, readonly) NSArray<InputMirrorHistoryEntry *> *filteredHistoryEntries;
+@property(nonatomic, copy, readonly) NSString *activeHistoryFilterKey;
+@property(nonatomic, strong, readonly) NSView *historyQuickEntryView;
 @property(nonatomic, strong, readonly) InputMirrorPanel *panel;
 @property(nonatomic, strong, readonly) InputMirrorTextView *textView;
 @property(nonatomic, copy, readonly) NSString *mirroredText;
@@ -211,10 +239,28 @@ FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *InputMirrorFilterSkills(NSArr
 @property(nonatomic, copy, nullable) void (^onSyncAttachmentsBack)(NSArray<InputMirrorAttachment *> *attachments, BOOL shouldSend);
 @property(nonatomic, copy, nullable) void (^onNativeSlashHandoff)(NSString *text);
 @property(nonatomic, copy, nullable) void (^onNativeMentionHandoff)(NSString *text);
+@property(nonatomic, copy, readonly) NSDictionary *syncDiagnostics;
 
 - (instancetype)init;
+- (instancetype)initWithDataDirectory:(NSString * _Nullable)dataDirectory;
 - (void)showPreviewSample;
 - (void)resetSavedPosition;
+- (void)toggleHistoryPanel:(id _Nullable)sender;
+- (void)showHistoryPanel;
+- (void)hideHistoryPanel;
+- (void)selectHistoryFilter:(NSString *)filterKey;
+- (InputMirrorHistoryEntry * _Nullable)recordHistoryText:(NSString *)text
+                                                 appName:(NSString * _Nullable)appName
+                                                bundleID:(NSString * _Nullable)bundleID
+                                                 wasSent:(BOOL)wasSent
+                                               timestamp:(NSTimeInterval)timestamp;
+- (BOOL)copyHistoryEntryAtIndex:(NSUInteger)index;
+- (BOOL)applyHistoryEntryAtIndex:(NSUInteger)index replaceExisting:(BOOL)replaceExisting;
+- (BOOL)removeHistoryEntryWithID:(NSString *)identifier;
+- (NSUInteger)pruneExpiredHistoryEntriesWithReferenceTime:(NSTimeInterval)nowEpoch;
+- (NSUInteger)clearSentHistoryEntries;
+- (NSUInteger)clearHistoryEntriesOlderThanInterval:(NSTimeInterval)ageSeconds referenceTime:(NSTimeInterval)nowEpoch;
+- (NSUInteger)clearAllHistoryEntries;
 - (BOOL)addAttachmentFromFileURL:(NSURL *)fileURL;
 - (BOOL)addAttachmentFromImage:(NSImage *)image suggestedName:(NSString * _Nullable)suggestedName;
 - (void)removeAttachmentAtIndex:(NSUInteger)index;

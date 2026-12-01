@@ -1,9 +1,13 @@
 #import "Updater.h"
 #import <unistd.h>
+#import <CommonCrypto/CommonDigest.h>
+#ifndef APP_FALLBACK_VERSION
+#define APP_FALLBACK_VERSION "0.0.0"
+#endif
 
 static NSString * const kGitHubLatestReleaseAPI = @"https://api.github.com/repos/campoyaeh/codex-buddy/releases/latest";
 static NSString * const kGitHubReleasesPage = @"https://github.com/campoyaeh/codex-buddy/releases/latest";
-static NSString * const kFallbackVersion = @"0.3.15";
+static NSString * const kFallbackVersion = @APP_FALLBACK_VERSION;
 
 static NSString *StripVersionPrefix(NSString *raw) {
     NSString *trimmed = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -32,6 +36,97 @@ NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b) {
         if (va > vb) return NSOrderedDescending;
     }
     return NSOrderedSame;
+}
+
+static BOOL UpdateError(NSError **out, NSString *message) {
+    if (out) *out = [NSError errorWithDomain:@"CodexBuddy.Update" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
+    return NO;
+}
+static BOOL ValidVersion(NSString *version) {
+    return [version isKindOfClass:NSString.class] && [version rangeOfString:@"^[0-9]+\\.[0-9]+\\.[0-9]+$" options:NSRegularExpressionSearch].location != NSNotFound;
+}
+NSURL *UpdaterValidatedDownloadURL(NSString *text) {
+    if (![text isKindOfClass:NSString.class] || !text.length) return nil;
+    NSURL *url=[NSURL URLWithString:text];
+    return [url.scheme.lowercaseString isEqual:@"https"] && url.host.length ? url : nil;
+}
+BOOL UpdaterVerifySHA256File(NSString *path, NSString *expectedText, NSError **error) {
+    NSString *text = [expectedText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *expected = [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].firstObject.lowercaseString;
+    if (![expected isKindOfClass:NSString.class] || [expected rangeOfString:@"^[0-9a-f]{64}$" options:NSRegularExpressionSearch].location == NSNotFound)
+        return UpdateError(error, @"Missing or malformed SHA-256");
+    NSInputStream *stream = [NSInputStream inputStreamWithFileAtPath:path];
+    [stream open];
+    CC_SHA256_CTX context; CC_SHA256_Init(&context);
+    uint8_t buffer[65536]; NSInteger count;
+    while ((count = [stream read:buffer maxLength:sizeof(buffer)]) > 0) CC_SHA256_Update(&context, buffer, (CC_LONG)count);
+    BOOL failed = count < 0 || stream.streamStatus == NSStreamStatusError;
+    [stream close];
+    if (failed) return UpdateError(error, @"Cannot read update payload");
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH]; CC_SHA256_Final(digest, &context);
+    NSMutableString *actual = [NSMutableString string];
+    for (NSUInteger i=0; i<sizeof(digest); i++) [actual appendFormat:@"%02x", digest[i]];
+    return [actual isEqual:expected] ?: UpdateError(error, @"SHA-256 mismatch");
+}
+static NSString *RunCodeSign(NSArray *arguments, int *status) {
+    NSTask *task = [NSTask new]; task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/codesign"]; task.arguments = arguments;
+    NSPipe *pipe = NSPipe.pipe; task.standardOutput = pipe; task.standardError = pipe;
+    if (![task launchAndReturnError:NULL]) { if (status) *status = -1; return @""; }
+    NSData *data = [pipe.fileHandleForReading readDataToEndOfFile]; [task waitUntilExit];
+    if (status) *status = task.terminationStatus;
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
+}
+static NSString *TeamID(NSString *path) {
+    NSString *output = RunCodeSign(@[@"-dv", @"--verbose=4", path], NULL);
+    for (NSString *line in [output componentsSeparatedByString:@"\n"]) if ([line hasPrefix:@"TeamIdentifier="]) {
+        NSString *team = [line substringFromIndex:15];
+        return [team isEqual:@"not set"] ? @"" : team;
+    }
+    return @"";
+}
+BOOL UpdaterValidateAppBundle(NSString *candidate, NSString *current, NSString *expected, NSError **error) {
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[candidate stringByAppendingPathComponent:@"Contents/Info.plist"]];
+    NSDictionary *old = [NSDictionary dictionaryWithContentsOfFile:[current stringByAppendingPathComponent:@"Contents/Info.plist"]];
+    NSString *version = info[@"CFBundleShortVersionString"], *oldVersion = old[@"CFBundleShortVersionString"] ?: UpdaterCurrentVersion();
+    if (![info[@"CFBundleIdentifier"] isEqual:@"com.campoyaeh.codex-buddy"] || ![info[@"CFBundleExecutable"] isEqual:@"codex-task-complete-popup"])
+        return UpdateError(error, @"Unexpected application identity");
+    if (!ValidVersion(version) || !ValidVersion(oldVersion) || !ValidVersion(expected) ||
+        UpdaterCompareVersions(version, oldVersion) != NSOrderedDescending || UpdaterCompareVersions(version, expected) == NSOrderedAscending)
+        return UpdateError(error, @"Unexpected application version");
+    NSString *binary = [candidate stringByAppendingPathComponent:@"Contents/MacOS/codex-task-complete-popup"];
+    if (![NSFileManager.defaultManager isExecutableFileAtPath:binary]) return UpdateError(error, @"Missing application executable");
+    int status; RunCodeSign(@[@"--verify", @"--deep", @"--strict", candidate], &status);
+    if (status) return UpdateError(error, @"Application signature verification failed");
+    NSString *team = TeamID(current);
+    if (team.length && ![team isEqual:TeamID(candidate)]) return UpdateError(error, @"Application signing team changed");
+    return YES;
+}
+NSDictionary *UpdaterReleaseAssets(NSArray *assets) {
+    for (NSDictionary *asset in assets) {
+        if (![asset isKindOfClass:NSDictionary.class]) continue;
+        NSString *name = asset[@"name"], *url = asset[@"browser_download_url"];
+        if (![name isKindOfClass:NSString.class] || ![name hasSuffix:@".dmg"] || ![url isKindOfClass:NSString.class]) continue;
+        for (NSDictionary *hash in assets) if ([hash isKindOfClass:NSDictionary.class] && [hash[@"name"] isEqual:[name stringByAppendingString:@".sha256"]] && [hash[@"browser_download_url"] isKindOfClass:NSString.class])
+            if (UpdaterValidatedDownloadURL(url) && UpdaterValidatedDownloadURL(hash[@"browser_download_url"])) return @{@"dmg":url, @"sha256":hash[@"browser_download_url"]};
+    }
+    return @{};
+}
+void UpdaterAcknowledgeStartup(void) {
+    NSArray *args = NSProcessInfo.processInfo.arguments;
+    NSUInteger i = [args indexOfObject:@"--update-confirm"], j = [args indexOfObject:@"--update-token"];
+    if (i == NSNotFound || j == NSNotFound || i+1>=args.count || j+1>=args.count) return;
+    NSString *path = args[i+1], *token = args[j+1];
+    if (token.length != 32 || ![path.lastPathComponent isEqual:[@"update-confirm-" stringByAppendingFormat:@"%@.json",token]]) return;
+    NSDictionary *ack = @{@"token":token, @"version":UpdaterCurrentVersion(), @"bundle":NSBundle.mainBundle.bundlePath.stringByResolvingSymlinksInPath, @"pid":@(getpid())};
+    NSData *data = [NSJSONSerialization dataWithJSONObject:ack options:0 error:NULL];
+    [data writeToFile:path options:NSDataWritingAtomic error:NULL];
+}
+
+static void ReleaseUpdateResources(NSString *mount, NSString *root) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        if (mount.length) { NSTask *detach=NSTask.new; detach.executableURL=[NSURL fileURLWithPath:@"/usr/bin/hdiutil"]; detach.arguments=@[@"detach",mount,@"-quiet"]; detach.standardOutput=NSFileHandle.fileHandleWithNullDevice;detach.standardError=NSFileHandle.fileHandleWithNullDevice;if([detach launchAndReturnError:NULL]) [detach waitUntilExit]; }
+        if (root.length) [NSFileManager.defaultManager removeItemAtPath:root error:NULL];
+    });
 }
 
 @interface AppUpdater ()
@@ -109,16 +204,8 @@ NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b) {
             owner.sha256URL = nil;
 
             NSArray *assets = [json[@"assets"] isKindOfClass:NSArray.class] ? json[@"assets"] : @[];
-            for (NSDictionary *asset in assets) {
-                if (![asset isKindOfClass:NSDictionary.class]) continue;
-                NSString *name = [asset[@"name"] isKindOfClass:NSString.class] ? asset[@"name"] : @"";
-                NSString *url = [asset[@"browser_download_url"] isKindOfClass:NSString.class] ? asset[@"browser_download_url"] : @"";
-                if ([name hasSuffix:@".dmg"] && url.length) {
-                    owner.dmgURL = url;
-                } else if ([name hasSuffix:@".dmg.sha256"] && url.length) {
-                    owner.sha256URL = url;
-                }
-            }
+            NSDictionary *pair = UpdaterReleaseAssets(assets);
+            owner.dmgURL = pair[@"dmg"]; owner.sha256URL = pair[@"sha256"];
 
             BOOL hasUpdate = UpdaterCompareVersions(latest, current) == NSOrderedDescending;
             if (!hasUpdate) {
@@ -173,31 +260,15 @@ NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b) {
     }
 }
 
-- (BOOL)verifySHA256ForFile:(NSString *)filePath expectedText:(NSString *)shaText {
-    NSString *expected = [[shaText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet].firstObject.lowercaseString;
-    if (expected.length != 64) return YES; // Ignore malformed sha file rather than blocking if unexpected format
-    NSTask *task = [NSTask new];
-    task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/shasum"];
-    task.arguments = @[@"-a", @"256", filePath];
-    NSPipe *pipe = [NSPipe pipe];
-    task.standardOutput = pipe;
-    task.standardError = NSFileHandle.fileHandleWithNullDevice;
-    if (![task launchAndReturnError:NULL]) return NO;
-    [task waitUntilExit];
-    if (task.terminationStatus != 0) return NO;
-    NSData *outData = [pipe.fileHandleForReading readDataToEndOfFile];
-    NSString *outStr = [[NSString alloc] initWithData:outData encoding:NSUTF8StringEncoding];
-    NSString *actual = [outStr componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet].firstObject.lowercaseString;
-    return [actual isEqualToString:expected];
-}
-
 - (void)installAvailableUpdate {
-    if (self.downloading || !self.dmgURL.length) return;
+    if (self.downloading) return;
+    NSURL *dmgURL=UpdaterValidatedDownloadURL(self.dmgURL);
+    NSURL *shaURL=UpdaterValidatedDownloadURL(self.sha256URL);
+    if (!dmgURL || !shaURL) {
+        [self notifyStatus:@"缺少完整更新校验资料，请前往发布页手动下载"]; return;
+    }
     self.downloading = YES;
     [self notifyStatus:[NSString stringWithFormat:@"正在下载 v%@ 安装包…", self.latestVersion ?: @""]];
-
-    NSURL *dmgURL = [NSURL URLWithString:self.dmgURL];
-    NSURL *shaURL = self.sha256URL.length ? [NSURL URLWithString:self.sha256URL] : nil;
 
     __weak AppUpdater *weakSelf = self;
     NSURLSessionDownloadTask *dl = [NSURLSession.sharedSession downloadTaskWithURL:dmgURL completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
@@ -233,10 +304,10 @@ NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b) {
             return;
         }
 
-        // Optional SHA-256 verification
-        if (shaURL) {
+        // Fail closed: an unavailable checksum never authorizes replacement.
+        { // Unconditional checksum verification after both URLs passed validation.
             NSString *shaText = [NSString stringWithContentsOfURL:shaURL encoding:NSUTF8StringEncoding error:NULL];
-            if (shaText.length && ![owner verifySHA256ForFile:dmgPath expectedText:shaText]) {
+            if (!UpdaterVerifySHA256File(dmgPath, shaText, NULL)) {
                 [fm removeItemAtPath:tempRoot error:NULL];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     owner.downloading = NO;
@@ -260,6 +331,7 @@ NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b) {
         attach.standardOutput = NSFileHandle.fileHandleWithNullDevice;
         attach.standardError = NSFileHandle.fileHandleWithNullDevice;
         if (![attach launchAndReturnError:NULL]) {
+            ReleaseUpdateResources(mountPoint,tempRoot);
             dispatch_async(dispatch_get_main_queue(), ^{
                 owner.downloading = NO;
                 [owner notifyStatus:@"挂载 DMG 失败"];
@@ -270,6 +342,7 @@ NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b) {
 
         NSString *sourceApp = [mountPoint stringByAppendingPathComponent:@"工头喵.app"];
         if (attach.terminationStatus != 0 || ![fm fileExistsAtPath:sourceApp]) {
+            ReleaseUpdateResources(mountPoint,tempRoot);
             dispatch_async(dispatch_get_main_queue(), ^{
                 owner.downloading = NO;
                 [owner notifyStatus:@"安装包中未找到工头喵.app"];
@@ -297,47 +370,27 @@ NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b) {
             return;
         }
 
-        // Launch detached helper script to atomically swap .app after current process exits
-        NSString *scriptPath = [tempRoot stringByAppendingPathComponent:@"apply_update.sh"];
-        pid_t pid = getpid();
-        NSString *script = [NSString stringWithFormat:
-            @"#!/bin/sh\n"
-            @"PID=%d\n"
-            @"SRC=\"%@\"\n"
-            @"DST=\"%@\"\n"
-            @"MNT=\"%@\"\n"
-            @"TMP=\"%@\"\n"
-            @"STAGE=\"${DST}.new\"\n"
-            @"BACKUP=\"${DST}.bak\"\n"
-            @"for i in $(seq 1 40); do\n"
-            @"  kill -0 \"$PID\" 2>/dev/null || break\n"
-            @"  sleep 0.25\n"
-            @"done\n"
-            @"rm -rf \"$STAGE\" \"$BACKUP\"\n"
-            @"if /usr/bin/ditto \"$SRC\" \"$STAGE\"; then\n"
-            @"  mv \"$DST\" \"$BACKUP\" && mv \"$STAGE\" \"$DST\" && rm -rf \"$BACKUP\"\n"
-            @"fi\n"
-            @"/usr/bin/hdiutil detach \"$MNT\" -quiet 2>/dev/null || true\n"
-            @"rm -rf \"$TMP\"\n"
-            @"/usr/bin/open -n \"$DST\"\n",
-            pid, sourceApp, currentBundle, mountPoint, tempRoot];
-        [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-        [fm setAttributes:@{NSFilePosixPermissions: @(0700)} ofItemAtPath:scriptPath error:NULL];
-
+        NSError *validationError = nil;
+        if (!UpdaterValidateAppBundle(sourceApp, currentBundle, owner.latestVersion, &validationError)) {
+            ReleaseUpdateResources(mountPoint,tempRoot);
+            dispatch_async(dispatch_get_main_queue(), ^{ owner.downloading = NO; [owner notifyStatus:validationError.localizedDescription]; });
+            return;
+        }
+        NSString *helperSource = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"update_apply.py"];
+        NSString *helper = [tempRoot stringByAppendingPathComponent:@"update_apply.py"];
+        if (![fm copyItemAtPath:helperSource toPath:helper error:NULL]) {
+            ReleaseUpdateResources(mountPoint,tempRoot);
+            dispatch_async(dispatch_get_main_queue(), ^{ owner.downloading = NO; [owner notifyStatus:@"缺少更新事务程序，请手动下载"]; }); return;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
+            NSTask *apply = [NSTask new]; apply.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
+            apply.arguments = @[helper, sourceApp, currentBundle, [NSString stringWithFormat:@"%d",getpid()], mountPoint, tempRoot];
+            apply.standardOutput = NSFileHandle.fileHandleWithNullDevice; apply.standardError = NSFileHandle.fileHandleWithNullDevice;
             owner.downloading = NO;
-            [owner notifyStatus:@"正在安装更新并重启…"];
-            NSTask *apply = [NSTask new];
-            apply.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
-            apply.arguments = @[scriptPath];
-            apply.standardOutput = NSFileHandle.fileHandleWithNullDevice;
-            apply.standardError = NSFileHandle.fileHandleWithNullDevice;
-            if ([apply launchAndReturnError:NULL]) {
-                [NSApp terminate:nil];
-            } else {
-                [owner notifyStatus:@"启动更新脚本失败"];
-            }
+            if ([apply launchAndReturnError:NULL]) { [owner notifyStatus:@"正在安装更新并等待启动确认…"]; [NSApp terminate:nil]; }
+            else { ReleaseUpdateResources(mountPoint,tempRoot); [owner notifyStatus:@"启动更新事务失败"]; }
         });
+
     }];
     [dl resume];
 }

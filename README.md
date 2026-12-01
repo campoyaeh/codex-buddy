@@ -21,7 +21,7 @@
 
 ### 1. 一块浮窗，盯紧所有 AI 进度
 - **三态清晰排序**：🟡 待输入 / 审批（优先置顶）→ 🔵 已完成未读 → 🟢 进行中。
-- **智能收起与展开**：空闲时自动缩成 `206 × 40` 迷你胶囊停在角落；有新任务或需要你确认时自动展开，跨桌面置顶且支持自由拖动。
+- **智能收起与展开**：没有活跃任务时缩成 `206 × 40` 迷你胶囊；可在主面板开启「自动收起」（默认关闭），按空闲与鼠标离开规则收起；有新任务或需要你确认时自动展开，跨桌面置顶且支持自由拖动。
 - **点哪回哪**：点击任务直接跳回对应应用或会话（Codex、千问、Antigravity 等支持直达会话；CLI 会话支持一键复制恢复命令）。待确认或已完成任务跳转后自动标为已读并淡出，也可右键手动标为已读。
 - **历史对话随时找**：支持在浮窗内切换「当前 / 历史」，按最近更新时间倒序展示，随时回溯过往会话。
 
@@ -38,7 +38,13 @@
 
 ---
 
-### 3. 打工人专属「任务完成庆祝」
+### 3. 全局输入镜像与历史
+- 在主面板或用 `⌥⌘M` 开启输入镜像，支持文字编辑、技能/引用候选与附件，默认关闭。
+- 未发送草稿与输入历史分别保护；历史保留 7 天、最多 200 条，并提供复制、继续编辑和清理入口。
+- 镜像编辑与 Antigravity 精确跳转依赖辅助功能权限，任务汇总本身不依赖该权限。来源开关只控制显示，不改变采集语义。
+- 「导出诊断信息」仅导出来源状态、错误短码与进程重试信息，不包含输入正文。
+
+### 4. 打工人专属「任务完成庆祝」
 每次任务完成，屏幕上方都会送上一段轻巧的桌面庆祝（支持关闭，也可只在浮窗所在屏或所有显示器同时播放）：
 - **150 条打工人文案**：「生命不息，牛马不停」等随机轮换，连续两次不重复。
 - **10 种原生像素动效**：支持「随机」或固定选用，支持**暖光 / 冷光**、**1–4 秒时长**与**光效强度**调节，且自动适配系统「减少动态效果」。
@@ -49,7 +55,7 @@
 
 ## 工头喵小队
 
-点击菜单栏图标进入主面板，可在 **6 位原创猫咪伙伴** 中自由切换。切换后，**浮窗头像、菜单栏图标与完成庆祝**会同步变身：
+点击菜单栏图标进入主面板，可在 **6 位原创猫咪伙伴**、预设头像与自定义头像中自由切换。切换后，**浮窗头像、菜单栏图标与完成庆祝**会同步变身：
 
 | 角色 | 形象与性格 |
 | --- | --- |
@@ -73,12 +79,26 @@
 - **桌面 / IDE 助手**：Codex、Cursor、Antigravity、Windsurf / Devin、TRAE、CodeBuddy、Qoder / Qoder CN、千问「工作」
 - **终端 / CLI 助手**：Claude Code（含桌面 Code 本地会话）、GitHub Copilot、Gemini CLI / Code Assist、OpenCode、Qwen Code、DeepSeek Harness、MiniMax Agent / Code、Kimi Code
 
-> 首次打开会自动检测并接入本机已安装的客户端；后续新装了其他 AI 工具，只需在「兼容与接入」点一次 **「接入已安装客户端」**。如需卸载清理，点击 **「移除接入配置」** 即可无痕还原。  
-> 详细版本适配情况可查看 [兼容矩阵与验证记录](docs/兼容矩阵-20261118.md)。
+> 首次打开会自动检测并接入本机已安装的客户端；后续新装了其他 AI 工具，只需在「兼容与接入」点一次 **「接入已安装客户端」**。如需卸载清理，点击 **「移除接入配置」** 可移除本工具接入并保留用户已有命令、权限和其他设置；修改前会在原配置旁创建备份，不保证配置文件逐字恢复。
+> 详细版本适配情况可查看 [客户端兼容与接入](docs/adr/004-client-compatibility-and-integration.md)。
 
 <p>
   <img src="docs/previews/integrations.png" alt="兼容与接入管理" width="680" />
 </p>
+
+---
+
+## 核心架构与技术方案
+
+[方案总索引与维护规则](docs/adr/README.md) · [Agent 项目约定](AGENTS.md)
+
+- [核心技术架构与选型](docs/adr/001-core-architecture-and-tech-choices.md)
+- [本地状态契约](docs/adr/002-local-state-contract.md)
+- [产品框架与角色体系](docs/adr/003-product-framework-and-mascot-system.md)
+- [客户端兼容与接入](docs/adr/004-client-compatibility-and-integration.md)
+- [验证边界与性能基线](docs/adr/005-verification-boundaries-and-benchmarks.md)
+
+重要方案统一在 `docs/adr/` 维护，随功能或技术决定同步更新；验证范围以对应记录为准。
 
 ---
 
@@ -99,17 +119,31 @@
 # 本地编译打包 .app
 ./scripts/build.sh
 
-# 命令行安装到 ~/.codex/bin/ 并注册 LaunchAgent
+# 命令行安装到 /Applications/，保留旧路径兼容并注册 LaunchAgent
 ./scripts/install.sh
 
 # 生成通用 DMG 安装包
-./scripts/package.sh 0.3.8
+./scripts/package.sh # 默认读取 VERSION，也可以显式传版本号
 
-# 运行单元测试与原生 UI 回归测试
+# 运行纯临时数据单测和无窗口原生核心回归
+./scripts/test-native.sh
+/usr/bin/python3 -B Tests/bench_monitor.py
+
+# 完整原生 UI 回归保留在独立目标（下列命令会显示测试窗口）
 /usr/bin/python3 -m unittest discover -s Tests -v
-TASK_PANEL_DATA_DIR=/tmp/codex-task-panel-ui-test ./build/codex-task-complete-popup --preview --ui-test
-TASK_PANEL_DATA_DIR=/tmp/ai-task-panel-ui-test ./build/codex-task-complete-popup --preview --integration-ui-test
-TASK_PANEL_DATA_DIR=/tmp/foreman-mascot-ui-test ./build/codex-task-complete-popup --preview --mascot-ui-test
+TASK_PANEL_DATA_DIR=/tmp/codex-task-panel-ui-test ./build/native-tests --preview --ui-test
+TASK_PANEL_DATA_DIR="$(mktemp -d)" ./build/native-tests --preview --input-mirror-ui-test
+TASK_PANEL_DATA_DIR=/tmp/ai-task-panel-ui-test ./build/native-tests --preview --integration-ui-test
+TASK_PANEL_DATA_DIR=/tmp/foreman-mascot-ui-test ./build/native-tests --preview --mascot-ui-test
+
+# 独立 WebKit 跨进程镜像探针（只构建，不自动运行）
+zsh scripts/build-mirror-probe.sh
 ```
 
+独立探针输出在 `.artifacts.noindex/mirror-probe/`，不进入正式包。运行 `MirrorTransportProbe` 的按钮只向固定 `MirrorQAHost` 测试接收方投递；需要临时辅助功能权限，测试后撤销。用户切换到其他应用时会安全停止。该宿主验证真实跨进程传输，无法证明真实 Codex 的技能解析或服务端受理。
+
 </details>
+
+本地构建与分发将 `build/`、`dist/` 的实际内容保存在 `.artifacts.noindex/` 的对应目录，原路径保留相对符号链接。签名后的 App 压缩为 `build/工头喵.app.zip`；检查、安装和 DMG 打包只在临时目录解包，结束后清理，避免完整构建 App 被 Spotlight 重新登记。旧构建副本保留为压缩备份，正式应用位于 `/Applications/工头喵.app`，旧 `~/.codex/bin/工头喵.app` 保留兼容链接，hook 绝对路径不变。
+
+本地版本统一由 `VERSION` 管理；正式 app 资源以包内为主，`~/.codex/bin` 松散副本保留用于旧 hook 绝对路径兼容。自动更新严格校验同名摘要、应用身份/版本与代码签名，并在新进程确认启动前保留旧包；缺少校验材料时使用发布页手动下载路径。本机签名与 ad-hoc 的完整性检查不等同于公开发行者认证。

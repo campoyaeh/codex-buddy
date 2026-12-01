@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import "Mascot.h"
+#import "SettingsStore.h"
 
 FOUNDATION_EXPORT const CGFloat CelebrationArtworkCornerRadius;
 FOUNDATION_EXPORT const NSInteger CelebrationRandomStyle;
@@ -25,6 +26,7 @@ FOUNDATION_EXPORT NSString *CelebrationRandomMessage(NSString *previous);
 
 @interface CelebrationController : NSObject <NSWindowDelegate>
 @property(strong) NSMutableDictionary *settings;
+@property(strong) SettingsStore *settingsStore;
 @property(strong) NSMutableArray<NSPanel *> *overlays;
 @property(strong) NSTimer *animationTimer;
 @property(strong) NSTimer *previewTimer;
@@ -33,8 +35,10 @@ FOUNDATION_EXPORT NSString *CelebrationRandomMessage(NSString *previous);
 @property(copy) NSString *settingsPath;
 @property(copy) NSString *lastMessage;
 @property(copy) void (^settingDidChange)(NSString *key);
+@property(copy) void (^settingSaveFailed)(NSError *error);
 @property(copy) void (^previewInputMirror)(void);
 @property(copy) void (^resetInputMirrorPosition)(void);
+@property(copy) void (^clearInputMirrorHistory)(void);
 @property(strong) NSTextField *durationLabel;
 @property(strong) NSTextField *saveStatus;
 @property(strong) NSTextField *mascotDescription;
@@ -42,6 +46,7 @@ FOUNDATION_EXPORT NSString *CelebrationRandomMessage(NSString *previous);
 @property(strong) NSButton *inputMirrorExcludeIDEsCheckbox;
 @property(strong) NSButton *inputMirrorPreviewButton;
 @property(strong) NSButton *inputMirrorResetButton;
+@property(strong) NSButton *inputMirrorClearHistoryButton;
 @property(strong) NSPopUpButton *inputMirrorStyleControl;
 @property(strong) NSTextField *inputMirrorHint;
 @property(strong) NSButton *autoCollapseCheckbox;
@@ -61,10 +66,12 @@ FOUNDATION_EXPORT NSString *CelebrationRandomMessage(NSString *previous);
 - (void)applyTheme;
 - (void)buildSettings;
 - (instancetype)initWithDirectory:(NSString *)directory;
+- (instancetype)initWithSettingsStore:(SettingsStore *)store;
 - (void)showOnScreen:(NSScreen *)screen;
 - (void)stop;
 - (void)showSettings:(id)sender;
 - (void)changeSetting:(NSControl *)sender;
 - (void)saveChange:(NSString *)key;
+- (BOOL)saveChange:(NSString *)key error:(NSError **)error;
 - (void)preview:(id)sender;
 @end

@@ -47,6 +47,31 @@ class IntegrationTests(unittest.TestCase):
         with journal.open('a') as handle:
             handle.write(json.dumps(row) + '\n')
 
+    def test_qianwen_accepts_live_v3_index_with_v2_journal(self):
+        journal = self.qianwen_fixture(sessionType='default', modelSelection={'id': 'test'})
+        index = journal.parent.parent / 'sessions.json'
+        data = p.read_json(index)
+        data['schemaVersion'] = 3
+        p.atomic_json(index, data)
+        self.qianwen_event(journal, 'turn_started')
+        self.qianwen_event(journal, 'turn_completed', status='completed')
+        tasks = p.qianwen_tasks(self.home)
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]['status'], 'completed')
+        monitor = self.monitor()
+        self.assertNotIn('qianwen', monitor.source_errors)
+        self.assertEqual(monitor.history[0]['provider'], 'qianwen')
+
+    def test_qianwen_rejects_unverified_or_malformed_index(self):
+        journal = self.qianwen_fixture()
+        index = journal.parent.parent / 'sessions.json'
+        for invalid in ({'schemaVersion': 99, 'threads': []},
+                        {'schemaVersion': 3, 'threads': {}}, []):
+            with self.subTest(index=invalid):
+                p.atomic_json(index, invalid)
+                with self.assertRaises(ValueError):
+                    p.qianwen_tasks(self.home)
+
     @patch.object(p, 'qianwen_process_start', return_value=0)
     def test_qianwen_tracks_questions_and_only_completes_current_turn(self, process):
         journal = self.qianwen_fixture()

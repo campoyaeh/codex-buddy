@@ -1,0 +1,28 @@
+{
+  "dismissal": [
+    {"turn":"one","status":"running","expected":"one:running"},
+    {"turn":"one","status":"completed","expected":"one:completed"},
+    {"turn":"one","status":"waiting","expected":"one"},
+    {"turn":"two","status":"stopped","expected":"two"},
+    {"turn":null,"status":"running","expected":":running"}
+  ],
+  "timestamps": [
+    {"input":1900000000,"expected":1900000000},
+    {"input":1900000000123,"expected":1900000000.123},
+    {"input":"2026-11-28T00:00:00Z","expected":1795824000},
+    {"input":"2026-11-28 00:00:00.123456789Z","expected":1795824000.123456},
+    {"input":null,"expected":0},
+    {"input":"garbage","expected":0},
+    {"input":"nan","expected":0},
+    {"input":true,"expected":0},
+    {"input":false,"expected":0},
+    {"input":" 1900000000123456 ","expected":1900000000.123456},
+    {"input":1900000000123456789,"expected":1900000000.1234567},
+    {"input":"2026-11-28T08:00:00+0800","expected":1795824000},
+    {"input":"2026-11-28T00:00:00z","expected":1795824000},
+    {"input":" 2026-11-28 00:00:00 ","expected":1795824000},
+    {"input":-1,"expected":0},
+    {"input":"1e21","expected":0},
+    {"input":"Infinity","expected":0}
+  ]
+}

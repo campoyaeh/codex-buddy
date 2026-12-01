@@ -1,6 +1,7 @@
 .DS_Store
-build/
-dist/
+/build
+.artifacts.noindex/
+/dist
 backups/
 __pycache__/
 *.pyc

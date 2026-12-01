@@ -18,39 +18,8 @@ import time
 from urllib.parse import quote, urlencode
 
 
-PRODUCTS = {
-    'codex': ('Codex', ('Codex', 'ChatGPT'), '原生任务'),
-    'claude': ('Claude Code', ('Claude',), '事件接入'),
-    'cursor': ('Cursor', ('Cursor',), '事件接入'),
-    'copilot': ('GitHub Copilot', ('GitHub Copilot', 'Visual Studio Code'), '事件接入'),
-    'antigravity': ('Antigravity', ('Antigravity',), '事件接入'),
-    'gemini': ('Gemini CLI / Code Assist', (), '事件接入'),
-    'windsurf': ('Windsurf / Devin', ('Windsurf', 'Devin', 'Devin Desktop'), '事件接入'),
-    'opencode': ('OpenCode', ('OpenCode', 'opencode'), '事件接入 + 本地会话'),
-    'trae': ('TRAE', ('Trae', 'Trae CN', 'TRAE'), '事件接入'),
-    'codebuddy': ('CodeBuddy', ('CodeBuddy CN', 'CodeBuddy'), '原生任务 + 事件'),
-    'qoder': ('Qoder / Qoder CN', ('Qoder', 'Qoder CN', 'Lingma'), '事件接入'),
-    'qwencode': ('Qwen Code', (), '事件接入'),
-    'qianwen': ('千问「工作」', ('Qianwen', '千问'), '本地任务'),
-    'deepseek': ('DeepSeek Harness', ('DeepSeek Harness',), '原生任务'),
-    'minimax': ('MiniMax Agent / Code', ('MiniMax Code', 'MiniMax Agent', 'MiniMax'), '原生任务'),
-    'kimi': ('Kimi Code', (), '事件接入'),
-}
-
-
-def read_json(path, default=None):
-    try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError):
-        return default
-
-
-def atomic_json(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_name(path.name + '.tmp')
-    temporary.write_text(json.dumps(value, ensure_ascii=False))
-    temporary.chmod(0o600)
-    temporary.replace(path)
+from state_common import (PRODUCTS, TASK_FIELDS, json_finite, read_json, atomic_json, parse_timestamp,
+                          dismissal_key, build_snapshot_payload)
 
 
 def database(path):
@@ -64,21 +33,27 @@ def task(provider, session, turn, title, status, **extra):
                 status=status, **extra)
 
 
-def parse_timestamp(value):
-    if value is None or value == '':
-        return 0
-    try:
-        number = float(value)
-        return number / 1000 if number > 100000000000 else number
-    except (ValueError, TypeError):
-        try:
-            text = str(value).strip().replace('Z', '+00:00')
-            if ' ' in text and 'T' not in text:
-                text = text.replace(' ', 'T', 1)
-            text = re.sub(r'\.(\d+)', lambda match: '.' + (match.group(1) + '000000')[:6], text)
-            return datetime.fromisoformat(text).timestamp()
-        except ValueError:
-            return 0
+def stored_task(value):
+    """Validate records loaded from hook files and the native restart cache."""
+    if not isinstance(value, dict):
+        return None
+    provider = value.get('provider')
+    key = value.get('id')
+    if not isinstance(provider, str) or provider not in PRODUCTS or not isinstance(key, str) or not key.strip():
+        return None
+    if value.get('status') not in ('running', 'waiting', 'completed', 'stopped'):
+        return None
+    entry = json_finite(value)
+    for field in (TASK_FIELDS | {'session'}) - {'updated', 'stale'}:
+        if field in entry and not isinstance(entry[field], str):
+            entry[field] = ''
+    entry['turn'] = entry.get('turn', '')
+    entry['title'] = entry.get('title') or PRODUCTS[provider][0]
+    if 'updated' in entry and not isinstance(entry['updated'], (int, float, str)):
+        entry['updated'] = 0
+    if 'stale' in entry:
+        entry['stale'] = entry['stale'] is True
+    return entry
 
 
 def reconcile_antigravity_tasks(home, history, entries=None):
@@ -386,16 +361,16 @@ def qianwen_turn(path, thread, signature):
     return None
 
 
-def qianwen_tasks(home):
+def qianwen_tasks(home, process_start=None):
     result = []
-    process_start = None
     for index in qianwen_session_indexes(home):
         project = index.parents[1].name
         account = index.parents[3].name
         if index.resolve() != index or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', project):
             continue
         data = json.loads(index.read_text())
-        if data.get('schemaVersion') != 1 or not isinstance(data.get('threads'), list):
+        # Live Qianwen v3 indexes retain the v1 thread records and v2 event journal.
+        if not isinstance(data, dict) or data.get('schemaVersion') not in (1, 3) or not isinstance(data.get('threads'), list):
             raise ValueError('无法识别千问工作任务索引格式')
         for record in data['threads']:
             thread = record.get('id')
@@ -419,7 +394,7 @@ def qianwen_tasks(home):
             if status in ('running', 'waiting'):
                 if process_start is None:
                     try:
-                        process_start = qianwen_process_start()
+                        process_start = qianwen_process_start() if process_start is None else process_start
                     except subprocess.SubprocessError:
                         process_start = float('inf')
                 if updated < process_start:
@@ -509,9 +484,9 @@ def load_cospan_jobs(home):
     by_task_id = {}
     for path in sorted(root.glob('*/state.json')):
         data = read_json(path, {})
-        if not isinstance(data, dict):
+        if not isinstance(data.get('jobs'), list):
             continue
-        for job in data.get('jobs', ()):
+        for job in data['jobs']:
             if not isinstance(job, dict):
                 continue
             job_id = job.get('id')
@@ -612,7 +587,16 @@ def _find_cospan_parent(key, entry, pool, cospan_jobs, job_owners, updated_fn):
 
 
 class UnifiedMonitor:
-    def __init__(self, data, codex=None, home=None):
+    def __init__(self, data, codex=None, home=None, clock=None, process_probe=None):
+        self.clock = clock or (lambda: time.time())
+        self.process_probe = process_probe or (lambda: qianwen_process_start())
+        self._qianwen_proc_checked_at = float("-inf")
+        self._qianwen_proc_start = None
+        self._qianwen_proc_error = None
+        self._next_expiry_at = None
+        self.last_snapshot = None
+        self._last_success = {}
+        self._error_codes = {}
         self.data = Path(data)
         self.data.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.home = Path(home) if home else Path.home()
@@ -620,7 +604,11 @@ class UnifiedMonitor:
         self.entries = {}
         self.history = []
         self.last_output = None
-        self.native = read_json(self.data / 'native-state.json', {})
+        self.native = {}
+        for key, raw in read_json(self.data / 'native-state.json', {}).items():
+            entry = stored_task(raw)
+            if entry and entry['id'] == key:
+                self.native[key] = entry
         self.source_errors = {}
         self.last_discovery = 0
         self.started = time.time()
@@ -652,6 +640,7 @@ class UnifiedMonitor:
 
     def tick(self):
         self.discover()
+        now = self.clock()
         any_changed = self.last_output is None or self._installed_changed
         self._installed_changed = False
 
@@ -673,7 +662,7 @@ class UnifiedMonitor:
         if settings_sig != self._settings_sig:
             settings_data = read_json(self.data / 'settings.json', {})
             raw_disabled = settings_data.get('disabledProviders', []) if isinstance(settings_data, dict) else []
-            self._disabled_providers = {str(p) for p in raw_disabled if isinstance(p, str)}
+            self._disabled_providers = {p for p in raw_disabled if isinstance(p, str)} if isinstance(raw_disabled, list) else set()
             self._settings_sig = settings_sig
             any_changed = True
         disabled_providers = self._disabled_providers
@@ -685,25 +674,54 @@ class UnifiedMonitor:
             try:
                 codex_tasks = self.codex.tick(publish=False)
                 if getattr(self.codex, 'changed', True):
+                    self._last_success['codex'] = now
                     any_changed = True
-            except (OSError, sqlite3.Error, ValueError) as error:
-                codex_error = str(error)
+            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
+                codex_error = type(error).__name__
+                self._error_codes["codex"] = "db_error" if isinstance(error, sqlite3.Error) else "read_error"
                 any_changed = True
         elif self.source_errors.get('codex'):
             any_changed = True
 
+        expiry_due = self._next_expiry_at is not None and now >= self._next_expiry_at
+        any_changed = any_changed or expiry_due
+        process_due = now - self._qianwen_proc_checked_at >= 3.0
+        process_changed = False
+        qianwen_present = bool(self._native_tasks_cache.get('qianwen')) or next(qianwen_session_indexes(self.home), None) is not None
+        if process_due and qianwen_present:
+            self._qianwen_proc_checked_at = now
+            try:
+                process_start = self.process_probe()
+                process_changed = process_start != self._qianwen_proc_start
+                self._qianwen_proc_start = process_start
+                self._qianwen_proc_error = None
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                self._qianwen_proc_error = type(error).__name__
+
+
         # Check native providers with stat caching
         native_errors = {}
         for provider, collect in NATIVE.items():
+            if provider == 'qianwen' and self._qianwen_proc_error:
+                native_errors[provider] = self._qianwen_proc_error
+                self._error_codes[provider] = 'process_error'
+                any_changed = True
+                continue
             sig = _native_provider_sig(provider, self.home)
-            if provider in self._native_sig_cache and self._native_sig_cache[provider] == sig and provider not in self.source_errors:
+            force_process = provider == 'qianwen' and (process_changed or (process_due and any(
+                t.get('status') in ('running', 'waiting') for t in self._native_tasks_cache.get(provider, []))))
+            if not force_process and provider in self._native_sig_cache and self._native_sig_cache[provider] == sig and provider not in self.source_errors:
                 continue
             try:
-                self._native_tasks_cache[provider] = collect(self.home)
+                self._native_tasks_cache[provider] = (qianwen_tasks(self.home, process_start=self._qianwen_proc_start)
+                                                       if provider == 'qianwen' and collect is qianwen_tasks else collect(self.home))
                 self._native_sig_cache[provider] = sig
+                self._last_success[provider] = now
+                self._error_codes.pop(provider, None)
                 any_changed = True
-            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
-                native_errors[provider] = str(error)
+            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
+                native_errors[provider] = type(error).__name__
+                self._error_codes[provider] = "db_error" if isinstance(error, sqlite3.Error) else "read_error"
                 any_changed = True
 
         # Check event files with stat caching
@@ -717,7 +735,9 @@ class UnifiedMonitor:
                 cached = self._event_cache.get(key_path)
                 if cached and cached[0] == sig:
                     continue
-                entry = read_json(path)
+                entry = stored_task(read_json(path))
+                if entry:
+                    self._last_success[entry['provider']] = now
                 self._event_cache[key_path] = (sig, entry)
                 any_changed = True
         for stale_key in list(self._event_cache):
@@ -741,8 +761,12 @@ class UnifiedMonitor:
         cospan_jobs = self._cospan_jobs_cache
 
         # Fast path: nothing changed since last tick, just touch heartbeat!
-        if not any_changed and (self.data / 'snapshot.json').exists():
-            os.utime(self.data / 'snapshot.json', None)
+        snapshot_path = self.data / 'snapshot.json'
+        if not any_changed and self.last_snapshot is not None:
+            try:
+                os.utime(snapshot_path, None)
+            except FileNotFoundError:
+                atomic_json(snapshot_path, self.last_snapshot)
             return
 
         entries, errors = {}, {}
@@ -759,7 +783,7 @@ class UnifiedMonitor:
                              open_url='codex://threads/' + quote(entry['id'], safe=''))
                 entries[entry['id']] = entry
 
-        dirty = False
+        next_native = self.native.copy()
         native_present = set()
         for provider in NATIVE:
             if provider in native_errors:
@@ -783,26 +807,28 @@ class UnifiedMonitor:
                 else:
                     unseen = False
                 stored = dict(current, unread=unseen)
-                if previous != stored:
-                    self.native[key] = stored
-                    dirty = True
+                next_native[key] = stored
                 if current['status'] in ('running', 'waiting') or unseen:
                     entries[key] = current
         # Removed sessions are no longer candidates. Keep failed sources intact.
         for key in list(self.native):
             if key not in native_present and self.native[key]['provider'] not in errors:
-                del self.native[key]
-                dirty = True
-        if dirty:
-            atomic_json(self.data / 'native-state.json', self.native)
+                del next_native[key]
+        if next_native != self.native:
+            atomic_json(self.data / 'native-state.json', json_finite(next_native))
+            self.native = next_native
         hooks_seen = set()
+        self._next_expiry_at = None
         for _, entry in self._event_cache.values():
             if not isinstance(entry, dict) or entry.get('provider') not in PRODUCTS:
                 continue
             entry = dict(entry)
             history[entry['id']] = entry
-            if time.time() - entry.get('updated', 0) > 86400 and entry.get('status') in ('running', 'waiting'):
-                continue  # A vanished client must not look busy forever.
+            deadline = parse_timestamp(entry.get('updated', 0)) + 86400
+            if entry.get('status') in ('running', 'waiting'):
+                if now >= deadline:
+                    continue
+                self._next_expiry_at = min(self._next_expiry_at or deadline, deadline)
             hooks_seen.add(entry['provider'])
             if entry.get('status') in ('running', 'waiting', 'completed'):
                 # Event hooks have higher fidelity than local history.
@@ -822,23 +848,14 @@ class UnifiedMonitor:
                 candidates = self.installed[entry['provider']]
                 if not any(Path(candidate).stem == entry.get('app') for candidate in candidates):
                     entry['app'] = Path(candidates[0]).stem
-            suffix = ':completed' if entry['status'] == 'completed' else (':running' if entry['status'] == 'running' else '')
-            dismissal = entry['turn'] + suffix
+            dismissal = dismissal_key(entry.get('turn'), entry['status'])
             if dismissed.get(key) == dismissal:
                 del entries[key]
         priority = {'waiting': 0, 'completed': 1, 'running': 2}
         fields = {'id', 'turn', 'title', 'status', 'provider', 'source', 'navigation', 'navigation_id', 'open_url',
                   'app', 'bundle_id', 'resume_command', 'waiting_kind', 'stale', 'project'}
         def updated(entry):
-            value = entry.get('updated', 0)
-            try:
-                number = float(value)
-                return number / 1000 if number > 100000000000 else number
-            except (ValueError, TypeError):
-                try:
-                    return datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp()
-                except ValueError:
-                    return 0
+            return parse_timestamp(entry.get('updated', 0))
 
         # Resolve cospan job -> parent Codex thread ownership when any cospan jobs exist.
         target_job_ids = {
@@ -899,10 +916,14 @@ class UnifiedMonitor:
         health = []
         for key, (name, _, mode) in PRODUCTS.items():
             observed = key in hooks_seen or any(v.get('provider') == key for v in self.native.values())
-            configured = installed_hooks.get(key, {})
+            configured = installed_hooks.get(key)
+            if not isinstance(configured, dict):
+                configured = {}
+            setup_error = configured.get('error')
+            setup_error = setup_error if isinstance(setup_error, str) else ''
             is_disabled = key in disabled_providers
             state = '读取异常' if key in errors else ('已屏蔽' if is_disabled else ('已收到任务' if observed else ('已配置，等待新任务' if configured.get('installed') else ('已安装，待接入' if self.installed.get(key) else '未检测到客户端'))))
-            if configured.get('error') and not observed and not is_disabled:
+            if setup_error and not observed and not is_disabled:
                 state = '接入配置异常'
             if key == 'codex' and self.codex and self.codex.database.exists() and key not in errors and not is_disabled:
                 state = '已连接'
@@ -917,14 +938,30 @@ class UnifiedMonitor:
             if key == 'claude':
                 detail = 'Claude 桌面的 Code 本地会话和 Claude Code CLI 使用相同的事件配置。'
             health.append(dict(id=key, name=name, mode=mode, state=state,
+                               last_success=self._last_success.get(key, 0),
+                               error_code=(self._error_codes.get(key, "read_error") if key in errors else "setup_error" if setup_error else ""),
                                disabled=is_disabled,
                                installed=bool(self.installed.get(key)), apps=self.installed.get(key, []),
-                               error=errors.get(key, ''), setup_error=configured.get('error', ''), detail=detail))
-        snapshot = dict(tasks=tasks, history=self.history, sources=health, error='', updated=time.time())
+                               error=errors.get(key, ''), setup_error=setup_error, detail=detail))
+        snapshot = build_snapshot_payload(tasks, self.history, health, updated=now)
         encoded = json.dumps([tasks, self.history, health], ensure_ascii=False, sort_keys=True)
-        if encoded != self.last_output:
-            atomic_json(self.data / 'session.json', entries)
+        if encoded == self.last_output:
+            try:
+                os.utime(snapshot_path, None)
+                return
+            except FileNotFoundError:
+                pass
+        atomic_json(self.data / 'session.json', json_finite(entries))
+        atomic_json(snapshot_path, snapshot)
+        self.last_snapshot = snapshot
+        self.last_output = encoded
+
+    def publish_error(self, error):
+        self.last_output = None
+        previous = self.last_snapshot or build_snapshot_payload([], [], [])
+        try:
+            snapshot = build_snapshot_payload(previous["tasks"], previous["history"], previous["sources"],
+                                              error=type(error).__name__, updated=self.clock())
             atomic_json(self.data / 'snapshot.json', snapshot)
-            self.last_output = encoded
-        else:
-            os.utime(self.data / 'snapshot.json', None)
+        except (TypeError, ValueError):
+            atomic_json(self.data / 'snapshot.json', build_snapshot_payload([], [], [], error=type(error).__name__))

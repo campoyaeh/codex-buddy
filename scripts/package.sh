@@ -1,13 +1,13 @@
 #!/bin/zsh
 set -euo pipefail
 cd "${0:A:h:h}"
-version="${1:-0.1.0}"
+version="${1:-$(<VERSION)}"
 [[ "$version" == <->.<->.<-> ]]
 ./scripts/build.sh "$version"
 package_dir=$(mktemp -d "${TMPDIR:-/tmp}/codex-buddy-package.XXXXXX")
 trap 'rm -rf "$package_dir"' EXIT
 mkdir -p dist
-ditto "build/工头喵.app" "$package_dir/工头喵.app"
+/usr/bin/ditto -x -k build/工头喵.app.zip "$package_dir"
 ln -s /Applications "$package_dir/Applications"
 cat > "$package_dir/安装说明.txt" <<'TXT'
 工头喵（Codex Buddy）— macOS 任务浮窗

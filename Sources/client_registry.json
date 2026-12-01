@@ -1,0 +1,137 @@
+[
+  {
+    "id": "codex",
+    "name": "Codex",
+    "apps": [
+      "Codex",
+      "ChatGPT"
+    ],
+    "mode": "原生任务"
+  },
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "apps": [
+      "Claude"
+    ],
+    "mode": "事件接入"
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor",
+    "apps": [
+      "Cursor"
+    ],
+    "mode": "事件接入"
+  },
+  {
+    "id": "copilot",
+    "name": "GitHub Copilot",
+    "apps": [
+      "GitHub Copilot",
+      "Visual Studio Code"
+    ],
+    "mode": "事件接入"
+  },
+  {
+    "id": "antigravity",
+    "name": "Antigravity",
+    "apps": [
+      "Antigravity"
+    ],
+    "mode": "事件接入"
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini CLI / Code Assist",
+    "apps": [],
+    "mode": "事件接入"
+  },
+  {
+    "id": "windsurf",
+    "name": "Windsurf / Devin",
+    "apps": [
+      "Windsurf",
+      "Devin",
+      "Devin Desktop"
+    ],
+    "mode": "事件接入"
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "apps": [
+      "OpenCode",
+      "opencode"
+    ],
+    "mode": "事件接入 + 本地会话"
+  },
+  {
+    "id": "trae",
+    "name": "TRAE",
+    "apps": [
+      "Trae",
+      "Trae CN",
+      "TRAE"
+    ],
+    "mode": "事件接入"
+  },
+  {
+    "id": "codebuddy",
+    "name": "CodeBuddy",
+    "apps": [
+      "CodeBuddy CN",
+      "CodeBuddy"
+    ],
+    "mode": "原生任务 + 事件"
+  },
+  {
+    "id": "qoder",
+    "name": "Qoder / Qoder CN",
+    "apps": [
+      "Qoder",
+      "Qoder CN",
+      "Lingma"
+    ],
+    "mode": "事件接入"
+  },
+  {
+    "id": "qwencode",
+    "name": "Qwen Code",
+    "apps": [],
+    "mode": "事件接入"
+  },
+  {
+    "id": "qianwen",
+    "name": "千问「工作」",
+    "apps": [
+      "Qianwen",
+      "千问"
+    ],
+    "mode": "本地任务"
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek Harness",
+    "apps": [
+      "DeepSeek Harness"
+    ],
+    "mode": "原生任务"
+  },
+  {
+    "id": "minimax",
+    "name": "MiniMax Agent / Code",
+    "apps": [
+      "MiniMax Code",
+      "MiniMax Agent",
+      "MiniMax"
+    ],
+    "mode": "原生任务"
+  },
+  {
+    "id": "kimi",
+    "name": "Kimi Code",
+    "apps": [],
+    "mode": "事件接入"
+  }
+]

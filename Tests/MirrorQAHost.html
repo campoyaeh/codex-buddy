@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Mirror QA Chat A</title>
+<style>
+body{font:16px system-ui;margin:30px;color:#222;background:#f7f8fa} .composer{margin-top:90px;padding:14px;border:1px solid #bbb;border-radius:12px;background:white}
+[contenteditable=true]{min-height:100px;white-space:pre-wrap;outline:none}button{margin:8px;padding:8px 16px}.p-2{display:inline-block;background:#e6e8ef;border-radius:5px;padding:1px 5px}
+</style>
+<h1>Isolated mirror receiver</h1><p>No accounts, services or real conversation data.</p>
+<main id="mount"></main><output id="status">No submissions</output>
+<script>
+'use strict';
+let config={},submissions=[],generation=0,editTimer,submissionAttempts=0,blockedSubmissions=0,lastPasteText='';
+function editor(){return document.querySelector('[contenteditable=true]')}
+function snapshot(){let e=editor();return {text:e.innerText,focused:document.activeElement===e,enabled:[...document.querySelectorAll('button')].map(b=>!b.disabled),submissions,generation,chat:config.chat||'A',weak:config.scope==='weak',pasteCount:config.pastes||0,submissionAttempts,blockedSubmissions,lastPasteText}}
+function enableLater(){clearTimeout(editTimer);document.querySelectorAll('button').forEach(b=>b.disabled=true);editTimer=setTimeout(()=>document.querySelectorAll('button').forEach(b=>b.disabled=!!config.permanentlyDisabled||!editor().innerText.trim()),config.delay||0)}
+function submit(source){submissionAttempts++;let button=[...document.querySelectorAll('button')].find(b=>b.textContent===source)||document.querySelector('button');if(!editor().innerText.trim()||config.permanentlyDisabled||!button||button.disabled){blockedSubmissions++;return false}submissions.push({source,text:editor().innerText});editor().replaceChildren();enableLater();document.getElementById('status').textContent=`Submissions: ${submissions.length}`;return true}
+function setup(c){config={...c,pastes:0};submissions=[];submissionAttempts=0;blockedSubmissions=0;lastPasteText='';generation++;clearTimeout(editTimer);document.title=c.scope==='weak'?'Codex':'Mirror QA Chat '+(c.chat||'A');
+document.getElementById('mount').innerHTML='<section class="composer"><div id="qa-composer" role="textbox" aria-label="Message" aria-multiline="true" contenteditable="true"></div>'+(c.dual?'<button>Queue</button><button>Steer</button>':'<button>Send</button>')+'</section>';
+let e=editor();e.textContent=c.text||'';if(c.chip){e.replaceChildren(document.createTextNode('Before '));let chip=document.createElement('span');chip.className='p-2 rounded';chip.contentEditable='false';chip.textContent='Test skill';e.append(chip,document.createTextNode('\u00a0after'))}
+e.addEventListener('input',enableLater);e.addEventListener('paste',event=>{config.pastes++;lastPasteText=event.clipboardData?.getData('text/plain')||''});e.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&!ev.shiftKey&&!ev.isComposing){ev.preventDefault();submit('return')}});
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>submit(b.textContent));enableLater();if(c.focus!==false)e.focus();else e.blur();return snapshot()}
+function qaCommand(c){if(c.action==='setup')return setup(c);if(c.action==='focus'){editor().focus();return snapshot()}if(c.action==='snapshot')return snapshot();throw Error('Unsupported test command')}
+setup({chat:'A',focus:false});
+</script>

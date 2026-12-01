@@ -19,6 +19,39 @@ def question(async_call=True):
 
 
 class MonitorTests(unittest.TestCase):
+    def test_cold_partial_line_and_malformed_siblings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            journal = root / 'journal'
+            partial = json.dumps(event('task_complete', last_agent_message='x' * 300000))
+            journal.write_text(partial)
+            self.assertEqual(m.initial_records(journal)[1], 0)
+            bad = [[], {'type': 'event_msg', 'payload': None},
+                   {'type':'response_item', 'payload':{'type':'message', 'role':'assistant',
+                                                       'name':None, 'content':[{'text':None}]}},
+                   dict(type='response_item', payload=dict(type='function_call',
+                        name='request_user_input', arguments='[]'))]
+            prefix = ''.join(json.dumps(row) + '\n' for row in [event('task_started'), *bad])
+            journal.write_text(prefix + partial)
+            db = root / 'db'
+            with sqlite3.connect(db) as conn:
+                conn.execute('CREATE TABLE threads(id,title,name,cwd,rollout_path,archived,thread_source,attached_thread_parent_id)')
+                conn.executemany("INSERT INTO threads VALUES (?,NULL,NULL,NULL,?,0,'user',NULL)",
+                                 [('one', str(journal)), ('two', None), (None, str(journal))])
+            monitor = m.Monitor(root / 'data', db)
+            monitor.tick()
+            self.assertEqual(monitor.cache['one']['offset'], len(prefix.encode()))
+            self.assertEqual(monitor.entries['one']['status'], 'running')
+            self.assertEqual(monitor.entries['one']['title'], 'Codex 对话')
+            self.assertEqual({row['id'] for row in monitor.history}, {'one', 'two'})
+            with journal.open('a') as handle:
+                handle.write('\n')
+            monitor.tick()
+            self.assertEqual(monitor.entries['one']['status'], 'completed')
+            (monitor.data / 'snapshot.json').unlink()
+            monitor.tick()
+            self.assertEqual(m.read_json(monitor.data / 'snapshot.json')['tasks'][0]['status'], 'completed')
+
     def test_async_ack_keeps_waiting(self):
         task = {}
         for record in [event('task_started'), question(), {'type': 'response_item', 'payload': {'type': 'function_call_output', 'call_id': 'question', 'output': '{"accepted":true}'}}]:

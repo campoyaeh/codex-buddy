@@ -1,6 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 cd "${0:A:h:h}"
+source ./scripts/project-files.sh
 if [[ $(id -u) == 0 ]]; then
     print -u2 '请以当前登录用户运行安装程序，无需 sudo。'
     exit 1
@@ -20,16 +21,21 @@ if [[ -d Sources ]]; then
 fi
 bundle='工头喵.app'
 executable='Contents/MacOS/codex-task-complete-popup'
-[[ -x "build/$bundle/$executable" && -f build/task_monitor.py ]]
-/usr/bin/codesign --verify --strict "build/$bundle"
+[[ -f "build/$bundle.zip" && -f build/task_monitor.py ]]
 backup_dir="$HOME/.codex/task-manager/backups/$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$backup_dir" "$HOME/.codex/bin" "$HOME/Library/LaunchAgents"
-app_path="$HOME/.codex/bin/$bundle"
-app_stage=$(mktemp -d "$HOME/.codex/bin/.buddy-install.XXXXXX")
+app_path="/Applications/$bundle"
+legacy_app_path="$HOME/.codex/bin/$bundle"
+if [[ ! -w /Applications || -L "$app_path" ]]; then
+    print -u2 "请确保 /Applications 可写且正式应用路径不是符号链接。"
+    exit 1
+fi
+app_stage=$(mktemp -d "/Applications/.buddy-install.XXXXXX")
 trap 'rm -r "$app_stage"' EXIT
-ditto "build/$bundle" "$app_stage/$bundle"
+/usr/bin/ditto -x -k "build/$bundle.zip" "$app_stage"
+[[ -x "$app_stage/$bundle/$executable" ]]
 /usr/bin/codesign --verify --strict "$app_stage/$bundle"
-for source_file in codex-task-complete-popup task_monitor.py providers.py task_bridge.py integrations.py CodexTaskCompletePopup.m Celebration.h Celebration.m DesktopObserver.h DesktopObserver.m Mascot.h Mascot.m PanelTheme.h PanelTheme.m AntigravityNavigation.h AntigravityNavigation.m InputMirror.h InputMirror.m; do
+for source_file in codex-task-complete-popup $RUNTIME_NAMES ${NATIVE_SOURCES:t} ${NATIVE_HEADERS:t} CodexTaskCompletePopup.m DesktopObserver.h DesktopObserver.m; do
     if [[ -f "$HOME/.codex/bin/$source_file" ]]; then
         cp "$HOME/.codex/bin/$source_file" "$backup_dir/"
     fi
@@ -61,9 +67,7 @@ with open(sys.argv[1], 'wb') as handle:
     }, handle)
 PY
 /usr/bin/plutil -lint "$agent_plist.new"
-cp build/task_monitor.py "$HOME/.codex/bin/task_monitor.py.new"
-mv "$HOME/.codex/bin/task_monitor.py.new" "$HOME/.codex/bin/task_monitor.py"
-for source_file in providers.py task_bridge.py integrations.py; do
+for source_file in $RUNTIME_NAMES; do
     cp "build/$source_file" "$HOME/.codex/bin/$source_file.new"
     mv "$HOME/.codex/bin/$source_file.new" "$HOME/.codex/bin/$source_file"
 done
@@ -73,16 +77,18 @@ if [[ -d build/avatars ]]; then
     cp build/avatars/*.png "$HOME/.codex/bin/avatars/"
 fi
 if [[ -d Sources ]]; then
-    cp Sources/Celebration.h Sources/Celebration.m "$HOME/.codex/bin/"
-    cp Sources/Mascot.h Sources/Mascot.m "$HOME/.codex/bin/"
-    cp Sources/PanelTheme.h Sources/PanelTheme.m "$HOME/.codex/bin/"
-    cp Sources/AntigravityNavigation.h Sources/AntigravityNavigation.m "$HOME/.codex/bin/"
-    cp Sources/InputMirror.h Sources/InputMirror.m "$HOME/.codex/bin/"
-    cp Sources/TaskPanel.m "$HOME/.codex/bin/CodexTaskCompletePopup.m"
+    for source_file in $NATIVE_SOURCES $NATIVE_HEADERS; do
+        if [[ "$source_file" == Sources/TaskPanel.m ]]; then
+            cp "$source_file" "$HOME/.codex/bin/CodexTaskCompletePopup.m"
+        else
+            cp "$source_file" "$HOME/.codex/bin/"
+        fi
+    done
 fi
+
 cat > "$app_stage/codex-task-complete-popup" <<'SH'
 #!/bin/zsh
-exec "${0:A:h}/工头喵.app/Contents/MacOS/codex-task-complete-popup" "$@"
+exec "/Applications/工头喵.app/Contents/MacOS/codex-task-complete-popup" "$@"
 SH
 chmod +x "$app_stage/codex-task-complete-popup"
 service="gui/$(id -u)/com.openai.codex-task-complete-popup.watch"
@@ -103,6 +109,10 @@ if ! mv "$app_stage/$bundle" "$app_path"; then
     fi
     exit 1
 fi
+if [[ -e "$legacy_app_path" && ! -L "$legacy_app_path" ]]; then
+    mv "$legacy_app_path" "$backup_dir/legacy-$bundle"
+fi
+ln -sfn "$app_path" "$legacy_app_path"
 mv "$app_stage/codex-task-complete-popup" "$HOME/.codex/bin/codex-task-complete-popup"
 mv "$agent_plist.new" "$agent_plist"
 launch_ready=0
@@ -120,6 +130,8 @@ if (( launch_ready == 0 )); then
     exit 1
 fi
 launchctl print "$service" >/dev/null
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app_path"
+/usr/bin/mdimport "$app_path"
 legacy_jump_path="$HOME/.codex/bin/工头喵跳转助手.app"
 if [[ -d "$legacy_jump_path" ]]; then
     mv "$legacy_jump_path" "$backup_dir/"

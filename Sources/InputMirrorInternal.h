@@ -1,0 +1,194 @@
+#pragma once
+#import "InputMirror.h"
+#import "PanelTheme.h"
+#import <sqlite3.h>
+#import <sys/stat.h>
+#import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
+FOUNDATION_EXPORT NSString *IMNormalizePlaceholderCandidate(NSString *s);
+FOUNDATION_EXPORT NSRegularExpression *IMRegex(NSString *pattern);
+FOUNDATION_EXPORT NSUInteger IMIndentColumns(NSString *indent);
+FOUNDATION_EXPORT NSUInteger IMListNestingLevel(NSString *indent);
+FOUNDATION_EXPORT CGFloat IMLeadingFirstLineIndent(NSString *indent, NSFont *bodyFont);
+FOUNDATION_EXPORT CGFloat IMRenderedPrefixWidth(NSString *indentStr,
+                                     NSArray<NSString *> *segments,
+                                     NSArray<NSFont *> *segmentFonts,
+                                     NSFont *bodyFont,
+                                     CGFloat firstLineHeadIndent,
+                                     CGFloat tabInterval);
+FOUNDATION_EXPORT NSColor *IMBulletColorForLevel(NSUInteger level, NSColor *accentColor, NSColor *mutedColor);
+FOUNDATION_EXPORT AXUIElementRef IMAxCreateApplication(pid_t pid, float timeoutSeconds);
+FOUNDATION_EXPORT id IMAxCopyAttributeEx(AXUIElementRef element, CFStringRef attribute, AXError *outError);
+FOUNDATION_EXPORT id IMAxCopyAttribute(AXUIElementRef element, CFStringRef attribute);
+FOUNDATION_EXPORT BOOL IMAxIsAttributeSettable(AXUIElementRef element, CFStringRef attribute);
+FOUNDATION_EXPORT BOOL IMAxReadSelectedRange(AXUIElementRef element, NSRange *outRange);
+FOUNDATION_EXPORT NSString *IMTrimWhitespaceAndNBSP(NSString *s);
+FOUNDATION_EXPORT NSUInteger IMAxExtraIndentLevel(AXUIElementRef element);
+FOUNDATION_EXPORT BOOL IMAxHasListChildrenBounded(AXUIElementRef element, NSUInteger depth, NSUInteger *budget);
+FOUNDATION_EXPORT BOOL IMAxHasListChildren(AXUIElementRef element, NSUInteger depth);
+FOUNDATION_EXPORT BOOL IMAxNodeLooksLikePlaceholder(AXUIElementRef element);
+FOUNDATION_EXPORT void IMAxCollectStructuredText(AXUIElementRef element, NSUInteger depth, NSUInteger *nodeBudget, NSMutableArray<NSString *> *lines);
+FOUNDATION_EXPORT void IMAxCollectInlineChipLabels(AXUIElementRef element, NSUInteger depth, NSUInteger *budget, NSMutableArray<NSString *> *labels);
+FOUNDATION_EXPORT NSString *IMReplaceObjectReplacementWithChipLabels(NSString *raw, AXUIElementRef element);
+FOUNDATION_EXPORT NSString *IMAxReadTextValueEx(AXUIElementRef element,
+                                     BOOL *outUsedStructuredList,
+                                     NSRange *outSelectedRange,
+                                     BOOL *outHasSelectedRange);
+FOUNDATION_EXPORT NSString *IMAxReadTextValue(AXUIElementRef element, BOOL *outUsedStructuredList);
+FOUNDATION_EXPORT BOOL IMAxIsEditableElement(AXUIElementRef element);
+FOUNDATION_EXPORT void IMSendKeyToPid(pid_t pid, CGKeyCode keyCode, CGEventFlags flags);
+FOUNDATION_EXPORT void IMSendUnicodeTextToPidEx(pid_t pid, NSString *text, BOOL sendTriggerAsKeyCode);
+FOUNDATION_EXPORT BOOL IMIsTriggerBoundaryChar(unichar c);
+FOUNDATION_EXPORT BOOL IMIsNativeChipPrefixBoundary(unichar c);
+FOUNDATION_EXPORT BOOL IMIsChipTokenTerminator(unichar c);
+FOUNDATION_EXPORT BOOL IMIsAtTriggerBoundaryChar(unichar c);
+FOUNDATION_EXPORT NSString *IMStripYAMLQuotes(NSString *raw);
+FOUNDATION_EXPORT BOOL IMStringContainsCJK(NSString *str);
+FOUNDATION_EXPORT void IMParseOpenAIYamlMetadata(NSString *skillDirPath,
+                                      NSString **outDisplayName,
+                                      NSString **outShortDescription);
+FOUNDATION_EXPORT void IMParseSkillMarkdownFileEx(NSString *mdPath,
+                                       NSString *fallbackName,
+                                       NSString **outName,
+                                       NSString **outDisplayName,
+                                       NSString **outSummary);
+FOUNDATION_EXPORT void IMConfigureSkillOrWorkflowItem(InputMirrorSkillItem *item,
+                                           NSString *name,
+                                           NSString *humanTitle,
+                                           NSString *shortSummary,
+                                           NSString *fullSummary,
+                                           NSString *insertPrefix,
+                                           NSString *sourceLabel,
+                                           NSString *filePath,
+                                           BOOL isWorkflow);
+FOUNDATION_EXPORT void IMScanSkillDirectoryEx(NSString *dirPath,
+                                   NSString *sourceLabel,
+                                   NSString *insertPrefix,
+                                   NSInteger maxSubdirDepth,
+                                   BOOL treatLooseMarkdownAsWorkflow,
+                                   NSMutableDictionary<NSString *, InputMirrorSkillItem *> *seen,
+                                   NSMutableArray<InputMirrorSkillItem *> *outItems);
+FOUNDATION_EXPORT void IMScanSkillDirectory(NSString *dirPath,
+                                 NSString *sourceLabel,
+                                 NSString *insertPrefix,
+                                 NSInteger maxSubdirDepth,
+                                 NSMutableDictionary<NSString *, InputMirrorSkillItem *> *seen,
+                                 NSMutableArray<InputMirrorSkillItem *> *outItems);
+FOUNDATION_EXPORT NSString *IMSkillAppFamilyKey(NSString *bundleID, NSString *appName);
+FOUNDATION_EXPORT InputMirrorSkillItem *IMMakeSlashCommand(NSString *name,
+                                                NSString *detailTitle,
+                                                NSString *summary,
+                                                NSString *keywords,
+                                                NSString *symbolName,
+                                                BOOL requiresNativeHandoff,
+                                                BOOL autoConfirm);
+FOUNDATION_EXPORT InputMirrorSkillItem *IMAddMentionItemEx(NSString *name,
+                                                NSString *displayTitle,
+                                                NSString *displayDetail,
+                                                NSString *summary,
+                                                NSString *sourceLabel,
+                                                NSString *categoryKey,
+                                                NSString *symbolName,
+                                                InputMirrorItemKind kind,
+                                                NSMutableDictionary<NSString *, InputMirrorSkillItem *> *seen,
+                                                NSMutableArray<InputMirrorSkillItem *> *outItems);
+FOUNDATION_EXPORT void IMAddMentionItem(NSString *name,
+                             NSString *summary,
+                             NSString *sourceLabel,
+                             NSMutableDictionary<NSString *, InputMirrorSkillItem *> *seen,
+                             NSMutableArray<InputMirrorSkillItem *> *outItems);
+FOUNDATION_EXPORT NSSet<NSString *> *IMIgnoredWorkspaceDirs(void);
+FOUNDATION_EXPORT BOOL IMShouldIgnoreRelativeFile(NSString *relPath, NSSet<NSString *> *ignoredDirs);
+FOUNDATION_EXPORT NSString *IMFileSymbolForExtension(NSString *ext);
+FOUNDATION_EXPORT BOOL IMIsBroadNonWorkspaceDirectory(NSString *rawPath);
+FOUNDATION_EXPORT NSArray<NSString *> *IMGitListWorkspaceFiles(NSString *workspaceRoot);
+FOUNDATION_EXPORT void IMScanWorkspaceMentions(NSString *workspaceRoot,
+                                    NSMutableDictionary<NSString *, InputMirrorSkillItem *> *seen,
+                                    NSMutableArray<InputMirrorSkillItem *> *outItems);
+FOUNDATION_EXPORT NSString *IMExistingDirectoryPathFromURIOrPath(NSString *raw);
+FOUNDATION_EXPORT NSString *IMQuerySingleSQLiteText(NSString *dbPath, const char *sql);
+FOUNDATION_EXPORT NSString *IMResolveVSCodeStorageWorkspace(NSString *home, NSArray<NSString *> *appSupportNames);
+FOUNDATION_EXPORT NSString *IMQueryBoundSQLiteText(NSString *dbPath, const char *sql, NSString *param1);
+FOUNDATION_EXPORT NSString *IMSnapshotProviderForFamily(NSString *family);
+FOUNDATION_EXPORT NSString *IMCleanConversationTitle(NSString *raw);
+FOUNDATION_EXPORT NSString *IMNativeMentionQueryToken(NSString *rawTitle);
+FOUNDATION_EXPORT void IMLoadAntigravityDBConversations(NSString *home,
+                                             NSUInteger maxCount,
+                                             NSMutableDictionary<NSString *, InputMirrorSkillItem *> *seen,
+                                             NSMutableArray<InputMirrorSkillItem *> *items);
+FOUNDATION_EXPORT void IMLoadCodexDBConversations(NSString *home,
+                                       NSUInteger maxCount,
+                                       NSMutableDictionary<NSString *, InputMirrorSkillItem *> *seen,
+                                       NSMutableArray<InputMirrorSkillItem *> *items);
+FOUNDATION_EXPORT BOOL IMIsSubsequenceMatch(NSString *haystack, NSString *needle);
+FOUNDATION_EXPORT NSString *IMIdentifierAcronym(NSString *raw);
+FOUNDATION_EXPORT NSInteger IMScoreSkillItemForQuery(InputMirrorSkillItem *item, NSString *q);
+FOUNDATION_EXPORT const CGFloat kMirrorListTabInterval;
+FOUNDATION_EXPORT const float kMirrorAXPollTimeoutSeconds;
+FOUNDATION_EXPORT const float kMirrorAXFlushTimeoutSeconds;
+FOUNDATION_EXPORT CGDirectDisplayID DisplayIDForScreen(NSScreen *screen);
+FOUNDATION_EXPORT NSRect ClampRectToVisibleFrame(NSRect rect, NSRect visible);
+FOUNDATION_EXPORT NSRect DefaultFrameForScreen(NSScreen *screen);
+
+@interface InputMirrorHistoryEntry (Serialization)
+- (NSDictionary *)toDictionary;
++ (instancetype)fromDictionary:(NSDictionary *)dictionary;
+@end
+
+FOUNDATION_EXPORT NSString *IMCompactHistoryNoWhitespace(NSString *raw);
+FOUNDATION_EXPORT const CGFloat kMirrorDefaultWidth;
+FOUNDATION_EXPORT const CGFloat kMirrorMinWidth;
+FOUNDATION_EXPORT const CGFloat kMirrorMinHeight;
+FOUNDATION_EXPORT const CGFloat kMirrorMaxHeight;
+FOUNDATION_EXPORT const CGFloat kMirrorHeaderHeight;
+FOUNDATION_EXPORT const CGFloat kMirrorAttachmentBarHeight;
+FOUNDATION_EXPORT const CGFloat kMirrorBottomPadding;
+FOUNDATION_EXPORT const CGFloat kMirrorBodyFontSize;
+FOUNDATION_EXPORT const NSTimeInterval kMirrorPollInterval;
+FOUNDATION_EXPORT const NSTimeInterval kMirrorHideGraceInterval;
+FOUNDATION_EXPORT NSString *IMFindProjectRootFromPath(NSString *path);
+// File/SQLite-only workspace resolution for snapshots captured on the main thread.
+FOUNDATION_EXPORT NSString *IMResolveWorkspaceRootFromSnapshot(NSString *bundleID,
+                                                              NSString *appName,
+                                                              NSString *document,
+                                                              NSString *title);
+FOUNDATION_EXPORT NSString *IMResolveActiveWorkspaceRootSync(NSString *bundleID,
+                                                  NSString *appName,
+                                                  pid_t pid,
+                                                  BOOL trustedAX);
+FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *IMMergeMentionCandidates(NSArray<InputMirrorSkillItem *> *baseMentions,
+                                                                 NSArray<InputMirrorSkillItem *> *convMentions,
+                                                                 NSArray<InputMirrorSkillItem *> *codexSkills);
+FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *IMLoadConversationMentions(NSString *bundleID,
+                                                                           NSString *appName,
+                                                                           NSString *homeDirOverride, NSString *dataDirectory);
+
+FOUNDATION_EXPORT NSDictionary *IMAXRegisterNotifications(AXObserverRef observer, AXUIElementRef app, void *context);
+
+FOUNDATION_EXPORT id IMAXFocusedWindowForPID(pid_t pid);
+FOUNDATION_EXPORT BOOL IMAXTargetWindowMatches(pid_t pid, id expectedWindow);
+FOUNDATION_EXPORT BOOL IMAXTargetInputIsFocused(pid_t pid, AXUIElementRef expectedElement);
+typedef NS_ENUM(NSInteger, IMAXSubmitResult) {
+    IMAXSubmitNotDispatched = 0,
+    IMAXSubmitDisabled = 1,
+    IMAXSubmitDispatched = 2,
+    IMAXSubmitUnavailable = IMAXSubmitNotDispatched,
+    IMAXSubmitRequested = IMAXSubmitDispatched,
+};
+typedef NS_ENUM(NSInteger, IMDraftScopeStrength) { IMDraftScopeWeak=0, IMDraftScopeMedium=1, IMDraftScopeStrong=2 };
+FOUNDATION_EXPORT IMDraftScopeStrength IMDraftScopeStrengthForKey(NSString *key);
+FOUNDATION_EXPORT IMAXSubmitResult IMAXSubmitResultForAXError(AXError error);
+FOUNDATION_EXPORT NSInteger IMAXSubmitButtonKindForMetadata(NSString *label, NSString *identifier, NSString *classes);
+FOUNDATION_EXPORT NSInteger IMAXPreferredSubmitButtonIndex(NSArray<NSNumber *> *kinds);
+FOUNDATION_EXPORT BOOL IMAXPressEditMenuItem(pid_t pid, AXUIElementRef input, id window, BOOL paste);
+FOUNDATION_EXPORT IMAXSubmitResult IMAXPressSubmitButtonDetailed(pid_t pid, AXUIElementRef element, id window, NSMutableDictionary *diagnostic);
+FOUNDATION_EXPORT IMAXSubmitResult IMAXPressSubmitButton(pid_t pid, AXUIElementRef expectedElement, id expectedWindow);
+FOUNDATION_EXPORT NSString *IMAXDraftContextKey(pid_t pid, AXUIElementRef element);
+FOUNDATION_EXPORT NSString *IMAXDraftContextKeyInWorkspace(pid_t pid, AXUIElementRef element, NSString *workspace);
+FOUNDATION_EXPORT AXUIElementRef IMAXCopyResolvedTargetInput(pid_t pid, AXUIElementRef expectedElement, id expectedWindow, NSString *expectedContextKey) CF_RETURNS_RETAINED;
+FOUNDATION_EXPORT BOOL IMNativeChipTextMatches(NSString *expected, NSString *actual, NSSet<NSString *> *tokens, NSDictionary<NSString *, NSArray<NSString *> *> *aliases);
+FOUNDATION_EXPORT BOOL IMShouldIgnoreSyncReturnRepeat(NSEvent *event, NSTimeInterval elapsed);
+FOUNDATION_EXPORT BOOL IMNormalizedSyncTextMatches(NSString *expected, NSString *actual, NSSet<NSString *> *tokens, NSDictionary<NSString *, NSArray<NSString *> *> *aliases);
+FOUNDATION_EXPORT const int64_t kInputMirrorSyntheticEventMarker;
+
+FOUNDATION_EXPORT NSDictionary *IMAXNotificationResults(AXError (^registrar)(CFStringRef));

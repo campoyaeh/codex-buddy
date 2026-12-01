@@ -5,6 +5,12 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *UpdaterCurrentVersion(void);
 FOUNDATION_EXPORT NSComparisonResult UpdaterCompareVersions(NSString *a, NSString *b);
 
+FOUNDATION_EXPORT NSURL * _Nullable UpdaterValidatedDownloadURL(NSString * _Nullable text);
+FOUNDATION_EXPORT BOOL UpdaterVerifySHA256File(NSString *filePath, NSString * _Nullable text, NSError **error);
+FOUNDATION_EXPORT BOOL UpdaterValidateAppBundle(NSString *candidate, NSString *current, NSString *expected, NSError **error);
+FOUNDATION_EXPORT NSDictionary *UpdaterReleaseAssets(NSArray *assets);
+FOUNDATION_EXPORT void UpdaterAcknowledgeStartup(void);
+
 @interface AppUpdater : NSObject
 @property(nonatomic, readonly) BOOL checking;
 @property(nonatomic, readonly) BOOL downloading;

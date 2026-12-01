@@ -10,6 +10,9 @@
 #import "AntigravityNavigation.h"
 #import "InputMirror.h"
 #import "Updater.h"
+#import "StateContract.h"
+#import "MonitorSupervisor.h"
+#import "BoundedDiagnostics.h"
 
 static NSString *DataDirectory(void) { return NSProcessInfo.processInfo.environment[@"TASK_PANEL_DATA_DIR"] ?: [NSHomeDirectory() stringByAppendingPathComponent:@".codex/task-manager"]; }
 static BOOL IsBuddyBundle(void) { return [NSBundle.mainBundle.bundleIdentifier isEqual:@"com.campoyaeh.codex-buddy"]; }
@@ -86,9 +89,67 @@ static BOOL HasSystemPython3(void) {
     [check waitUntilExit];
     return check.terminationStatus == 0;
 }
-static id ReadJSON(NSString *name) {
+static NSDictionary *ReadJSON(NSString *name) {
     NSData *data = [NSData dataWithContentsOfFile:[DataDirectory() stringByAppendingPathComponent:name]];
-    return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    id value = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    return [value isKindOfClass:NSDictionary.class] ? value : nil;
+}
+// Validate each record independently so one broken row cannot hide its siblings.
+static BOOL SnapshotRowHasTextFields(id row, NSArray<NSString *> *keys) {
+    if (![row isKindOfClass:NSDictionary.class] || ![row[@"id"] isKindOfClass:NSString.class] || ![row[@"id"] length]) return NO;
+    for (NSString *key in keys) {
+        if (row[key] && ![row[key] isKindOfClass:NSString.class]) return NO;
+    }
+    return YES;
+}
+
+static NSArray *SnapshotTasks(id rows) {
+    if (![rows isKindOfClass:NSArray.class]) return @[];
+    NSArray *textFields = @[@"title",@"turn",@"status",@"provider",@"source",@"app",@"project",@"bundle_id",
+                            @"navigation",@"navigation_id",@"open_url",@"resume_command",@"waiting_kind"];
+    NSMutableArray *tasks = [NSMutableArray arrayWithCapacity:[rows count]];
+    for (NSDictionary *row in rows) {
+        if (!SnapshotRowHasTextFields(row, textFields)) continue;
+        if (row[@"updated"] && ![row[@"updated"] respondsToSelector:@selector(doubleValue)]) continue;
+        if (row[@"subtasks"]) {
+            NSMutableDictionary *parent = [row mutableCopy];
+            parent[@"subtasks"] = SnapshotTasks(row[@"subtasks"]);
+            [tasks addObject:parent];
+        } else {
+            [tasks addObject:row];
+        }
+    }
+    return tasks;
+}
+
+static NSArray *SnapshotSources(NSDictionary *snapshot) {
+    id rows = snapshot[@"sources"];
+    if (![rows isKindOfClass:NSArray.class]) return @[];
+    NSArray *textFields = @[@"name",@"state",@"mode",@"detail",@"error",@"error_code",@"setup_error"];
+    NSMutableArray *sources = [NSMutableArray arrayWithCapacity:[rows count]];
+    for (NSDictionary *row in rows) {
+        if (!SnapshotRowHasTextFields(row, textFields)) continue;
+        if (row[@"disabled"] && ![row[@"disabled"] respondsToSelector:@selector(boolValue)]) continue;
+        if (row[@"apps"]) {
+            NSMutableArray *paths = [NSMutableArray array];
+            if ([row[@"apps"] isKindOfClass:NSArray.class]) {
+                for (id path in row[@"apps"]) if ([path isKindOfClass:NSString.class]) [paths addObject:path];
+            }
+            NSMutableDictionary *source = [row mutableCopy];
+            source[@"apps"] = paths;
+            [sources addObject:source];
+        } else {
+            [sources addObject:row];
+        }
+    }
+    return sources;
+}
+
+static NSString *MonitorUserFacingError(BOOL pythonAvailable, BOOL stale, NSString *snapshotError, BOOL retrying) {
+    if (!pythonAvailable) return @"缺少 Python 3，请在终端运行 xcode-select --install";
+    if ([snapshotError isKindOfClass:NSString.class] && snapshotError.length) return snapshotError;
+    if (retrying) return @"采集程序重试中，可查看本地诊断记录";
+    return stale ? @"正在连接任务状态…" : @"";
 }
 @interface CenteredLabel : NSTextField
 @end
@@ -108,12 +169,8 @@ static NSTextField *Label(NSString *text, CGFloat size, NSColor *color) {
     field.lineBreakMode = NSLineBreakByTruncatingTail;
     return field;
 }
-static NSString *DismissalKey(NSDictionary *task) {
-    NSString *turn = task[@"turn"] ?: @"";
-    if ([task[@"status"] isEqual:@"completed"]) return [turn stringByAppendingString:@":completed"];
-    if ([task[@"status"] isEqual:@"running"]) return [turn stringByAppendingString:@":running"];
-    return turn;
-}
+static NSString *DismissalKey(NSDictionary *task) { return TaskDismissalKey(task[@"turn"], task[@"status"]); }
+
 static NSColor *StatusColor(NSString *status) {
     if ([status isEqual:@"waiting"]) return NSColor.systemYellowColor;
     if ([status isEqual:@"completed"]) return NSColor.systemBlueColor;
@@ -253,7 +310,7 @@ static NSImage *SourceIcon(NSDictionary *task) {
         }
     }
     if (!application && ![provider isEqual:@"codex"]) {
-        for (NSDictionary *source in ReadJSON(@"snapshot.json")[@"sources"]) {
+        for (NSDictionary *source in SnapshotSources(ReadJSON(@"snapshot.json"))) {
             if (![source[@"id"] isEqual:provider]) continue;
             for (NSString *path in source[@"apps"]) {
                 if ([NSFileManager.defaultManager fileExistsAtPath:path]) { application = [NSURL fileURLWithPath:path]; break; }
@@ -377,10 +434,14 @@ static NSScrollView *PanelScrollView(NSRect frame, CGFloat documentHeight) {
 @interface PanelController : NSObject <NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate>
 @property(strong) FloatingPanel *panel;
 @property(strong) CelebrationController *celebration;
+@property(strong) SettingsStore *settingsStore;
 @property(strong) InputMirrorController *inputMirror;
 @property(strong) AppUpdater *updater;
 @property(strong) NSStatusItem *statusItem;
 @property(strong) NSTask *monitor;
+@property(strong) MonitorSupervisor *monitorSupervisor;
+@property BOOL pythonAvailable;
+@property(copy) BOOL (^pythonAvailabilityProbe)(void);
 @property(strong) NSTimer *timer;
 @property(copy) NSArray *tasks;
 @property(copy) NSArray *history;
@@ -408,6 +469,7 @@ static NSScrollView *PanelScrollView(NSRect frame, CGFloat documentHeight) {
 @property(strong) NSMutableDictionary *dismissed;
 @property(strong) NSWindow *integrationsWindow;
 @property(strong) NSTask *integrationSetup;
+@property(strong) BoundedDiagnostics *integrationDiagnostics;
 @property(copy) NSString *sourcesSignature;
 @property(weak) NSButton *floatingVisibilityButton;
 @property(weak) NSButton *launchAtLoginButton;
@@ -441,7 +503,8 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     PanelController *controller = (__bridge PanelController *)userData;
     dispatch_async(dispatch_get_main_queue(), ^{
         [controller toggleInputMirrorFromMenu:nil];
-        BOOL enabled = [controller.celebration.settings[@"inputMirrorEnabled"] boolValue];
+        BOOL enabled = [controller.settingsStore.mutableSettings[@"inputMirrorEnabled"] boolValue];
+        if (controller.settingsStore.lastSaveError) return;
         [controller showToast:enabled ? @"已开启全局输入镜像（⌥⌘M）" : @"已关闭全局输入镜像（⌥⌘M）" isError:NO duration:2.2];
     });
     return noErr;
@@ -457,15 +520,18 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     self.historyLimit = 10;
     self.autoCollapseDelay = 10.0;
     self.hoverExitCollapseDelay = 1.0;
-    self.celebration = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
+    self.settingsStore = [[SettingsStore alloc] initWithDirectory:DataDirectory()];
+    self.celebration = [[CelebrationController alloc] initWithSettingsStore:self.settingsStore];
     [self.celebration applyTheme];
-    self.inputMirror = [[InputMirrorController alloc] init];
+    self.inputMirror = [[InputMirrorController alloc] initWithDataDirectory:DataDirectory()];
     self.inputMirror.previewMode = self.preview;
-    self.inputMirror.style = (InputMirrorStyle)[self.celebration.settings[@"inputMirrorStyle"] integerValue];
-    self.inputMirror.excludeIDEs = [self.celebration.settings[@"inputMirrorExcludeIDEs"] boolValue];
-    self.inputMirror.enabled = [self.celebration.settings[@"inputMirrorEnabled"] boolValue];
+    self.inputMirror.style = (InputMirrorStyle)[self.settingsStore.mutableSettings[@"inputMirrorStyle"] integerValue];
+    self.inputMirror.excludeIDEs = [self.settingsStore.mutableSettings[@"inputMirrorExcludeIDEs"] boolValue];
+    self.inputMirror.enabled = [self.settingsStore.mutableSettings[@"inputMirrorEnabled"] boolValue];
     self.updater = [[AppUpdater alloc] init];
     __weak PanelController *weakSelf = self;
+    self.inputMirror.onHistorySaveError = ^(NSError *error) { [weakSelf showToast:@"输入历史保存失败，当前草稿仍保留" isError:YES duration:3]; };
+    self.celebration.settingSaveFailed = ^(NSError *error) { [weakSelf reportSettingsSaveFailure:error]; };
     self.updater.onStatusChange = ^(NSString *status) {
         if (weakSelf.celebration.saveStatus) weakSelf.celebration.saveStatus.stringValue = status;
         if (weakSelf.updater.latestVersion.length && UpdaterCompareVersions(weakSelf.updater.latestVersion, UpdaterCurrentVersion()) == NSOrderedDescending) {
@@ -478,10 +544,10 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
         if ([key isEqual:@"mascotID"] || [key isEqual:@"theme"] || [key isEqual:@"doNotDisturb"]) [weakSelf rebuild];
         if ([key isEqual:@"inputMirrorEnabled"]) [weakSelf applyInputMirrorSettingFromUser:YES];
         if ([key isEqual:@"inputMirrorExcludeIDEs"]) {
-            weakSelf.inputMirror.excludeIDEs = [weakSelf.celebration.settings[@"inputMirrorExcludeIDEs"] boolValue];
+            weakSelf.inputMirror.excludeIDEs = [weakSelf.settingsStore.mutableSettings[@"inputMirrorExcludeIDEs"] boolValue];
         }
         if ([key isEqual:@"inputMirrorStyle"]) {
-            weakSelf.inputMirror.style = (InputMirrorStyle)[weakSelf.celebration.settings[@"inputMirrorStyle"] integerValue];
+            weakSelf.inputMirror.style = (InputMirrorStyle)[weakSelf.settingsStore.mutableSettings[@"inputMirrorStyle"] integerValue];
             if (!weakSelf.preview) [weakSelf.inputMirror showPreviewSample];
         }
         if ([key isEqual:@"autoCollapsePanel"]) [weakSelf applyAutoCollapseSetting];
@@ -493,6 +559,14 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
         [weakSelf.inputMirror resetSavedPosition];
         if (!weakSelf.preview) [weakSelf.inputMirror showPreviewSample];
         if (weakSelf.celebration.saveStatus) weakSelf.celebration.saveStatus.stringValue = @"输入镜像浮窗位置已重置";
+    };
+    self.celebration.clearInputMirrorHistory = ^{
+        NSUInteger cleared = [weakSelf.inputMirror clearAllHistoryEntries];
+        NSString *msg = cleared > 0
+            ? [NSString stringWithFormat:@"已清空 %lu 条镜像输入历史（超过 7 天会自动清理）", (unsigned long)cleared]
+            : @"当前暂无镜像输入历史记录（超过 7 天会自动清理）";
+        if (weakSelf.celebration.saveStatus) weakSelf.celebration.saveStatus.stringValue = msg;
+        [weakSelf showToast:msg isError:NO duration:2.2];
     };
     self.panel = [[FloatingPanel alloc] initWithContentRect:NSMakeRect(0,0,360,80)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
@@ -518,7 +592,8 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     if (!onScreen) frame.origin = NSMakePoint(NSMaxX(screen)-380,NSMaxY(screen)-110);
     [self.panel setFrame:frame display:NO];
     if (!self.preview) {
-        if (HasSystemPython3()) {
+        self.pythonAvailable=HasSystemPython3();
+        if (self.pythonAvailable) {
             [self startMonitor];
             NSString *integrationsPath = [DataDirectory() stringByAppendingPathComponent:@"integrations.json"];
             if (![NSFileManager.defaultManager fileExistsAtPath:integrationsPath]) {
@@ -532,7 +607,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     if (!self.preview) [self.panel orderFrontRegardless];
     if (self.launchedInteractively && !self.preview) {
         [self showMainPanel:nil];
-        if (!HasSystemPython3()) {
+        if (!self.pythonAvailable) {
             NSAlert *alert = [NSAlert new];
             alert.messageText = @"需要安装 Python 3 运行环境";
             alert.informativeText = @"工头喵依赖系统 Python 3 来读取本地任务状态。请在「终端」运行：\n\nxcode-select --install\n\n安装完成后重新打开工头喵即可。";
@@ -551,6 +626,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
             [self.updater checkForUpdatesInteractive:NO completion:nil];
         }
     }
+    if (!self.preview) UpdaterAcknowledgeStartup();
 }
 - (void)registerMirrorHotKey {
     EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };
@@ -576,12 +652,17 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     }
 }
 - (void)startMonitor {
-    NSString *directory = PanelScriptsDirectory();
-    self.monitor = [[NSTask alloc] init];
-    self.monitor.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
-    self.monitor.arguments = @[[directory stringByAppendingPathComponent:@"task_monitor.py"], @"--parent", [NSString stringWithFormat:@"%d",getpid()]];
-    NSError *error;
-    if (![self.monitor launchAndReturnError:&error]) self.monitorError = error.localizedDescription;
+    if (!self.pythonAvailable || (self.monitorSupervisor.failures && !self.monitorSupervisor.task.running))
+        self.pythonAvailable=self.pythonAvailabilityProbe ? self.pythonAvailabilityProbe() : HasSystemPython3();
+    if (!self.pythonAvailable) { self.monitorError=MonitorUserFacingError(NO,YES,nil,NO); return; }
+    if ([self.monitorError hasPrefix:@"缺少 Python 3"]) self.monitorError=nil;
+
+    if (!self.monitorSupervisor) {
+        self.monitorSupervisor = [[MonitorSupervisor alloc] initWithExecutable:@"/usr/bin/python3" arguments:@[[PanelScriptsDirectory() stringByAppendingPathComponent:@"task_monitor.py"], @"--parent", [NSString stringWithFormat:@"%d",getpid()]]];
+        self.monitorSupervisor.diagnosticPath = [DataDirectory() stringByAppendingPathComponent:@"monitor-diagnostic.log"];
+    }
+    [self.monitorSupervisor tick]; self.monitor = self.monitorSupervisor.task;
+    if (!self.monitor.running && self.monitorSupervisor.failures) self.monitorError = @"采集程序重试中，可查看本地诊断记录";
 }
 - (void)refresh {
     if (self.integrationsWindow.visible) {
@@ -593,7 +674,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
         [self updateAccessibilityButtons];
     }
     if (self.preview || self.removingTasks.count) return;
-    if (self.monitor && !self.monitor.running) [self startMonitor];
+    [self startMonitor];
     NSString *snapshotPath = [DataDirectory() stringByAppendingPathComponent:@"snapshot.json"];
     NSString *dismissedPath = [DataDirectory() stringByAppendingPathComponent:@"dismissed.json"];
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:snapshotPath error:NULL];
@@ -613,8 +694,12 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     self.lastSnapshotSize = fileSize;
     self.lastDismissedMtime = dismissedMtime;
     NSDictionary *snapshot = ReadJSON(@"snapshot.json");
-    NSArray *incoming = [snapshot[@"tasks"] isKindOfClass:NSArray.class] ? snapshot[@"tasks"] : @[];
-    NSArray *history = [snapshot[@"history"] isKindOfClass:NSArray.class] ? snapshot[@"history"] : @[];
+    if (!snapshot) {
+        self.lastSnapshotInode = nil;
+        self.lastSnapshotSize = nil;
+    }
+    NSArray *incoming = SnapshotTasks(snapshot[@"tasks"]);
+    NSArray *history = SnapshotTasks(snapshot[@"history"]);
     NSMutableArray *tasks = [NSMutableArray array];
     for (NSDictionary *task in incoming) {
         BOOL active = [@[@"running", @"waiting", @"completed"] containsObject:task[@"status"]];
@@ -638,8 +723,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
         }
         [tasks addObject:task];
     }
-    NSString *error = snapshot[@"error"] ?: @"";
-    if (!snapshot || snapshotStale) error = @"正在连接任务状态…";
+    NSString *error = MonitorUserFacingError(self.pythonAvailable,!snapshot || snapshotStale,snapshot[@"error"],self.monitorSupervisor.failures && !self.monitorSupervisor.task.running);
     NSData *data = [NSJSONSerialization dataWithJSONObject:@[tasks,history,error] options:NSJSONWritingSortedKeys error:NULL];
     NSString *signature = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     if ([self.signature isEqual:signature]) return;
@@ -688,7 +772,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     self.completionPulse = NO;
 }
 - (void)updateStatusItemVisibility {
-    if (![self.celebration.settings[@"showStatusItem"] boolValue]) {
+    if (![self.settingsStore.mutableSettings[@"showStatusItem"] boolValue]) {
         if (self.statusItem) {
             [NSStatusBar.systemStatusBar removeStatusItem:self.statusItem];
             self.statusItem = nil;
@@ -700,7 +784,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     }
     if (self.statusItem) return;
     self.statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    self.statusItem.button.image = MascotImage(self.celebration.settings[@"mascotID"],20);
+    self.statusItem.button.image = MascotImage(self.settingsStore.mutableSettings[@"mascotID"],20);
     self.statusItem.button.imagePosition = NSImageLeft;
     self.statusItem.button.title = [NSString stringWithFormat:@" %lu", (unsigned long)self.tasks.count];
     self.statusItem.button.toolTip = @"点击进入主面板，右键显示菜单";
@@ -718,26 +802,46 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     collapseItem.state = [self isAutoCollapseEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
     NSMenuItem *mirrorItem = [menu addItemWithTitle:@"全局输入镜像（⌥⌘M）" action:@selector(toggleInputMirrorFromMenu:) keyEquivalent:@""];
     mirrorItem.target = self;
-    mirrorItem.state = [self.celebration.settings[@"inputMirrorEnabled"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+    mirrorItem.state = [self.settingsStore.mutableSettings[@"inputMirrorEnabled"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
     NSMenuItem *dndItem = [menu addItemWithTitle:@"勿扰模式（暂停庆祝与弹出）" action:@selector(toggleDoNotDisturbFromMenu:) keyEquivalent:@""];
     dndItem.target = self;
     dndItem.state = [self isDoNotDisturbEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"检查更新…" action:@selector(checkForUpdates:) keyEquivalent:@""].target = self;
     [menu addItemWithTitle:@"退出应用" action:@selector(quitApplication:) keyEquivalent:@""].target = self;
+    NSMenuItem *diagnostics = [menu insertItemWithTitle:@"导出诊断信息…" action:@selector(exportDiagnostics:) keyEquivalent:@"" atIndex:MAX(0,(NSInteger)menu.numberOfItems-1)]; diagnostics.target=self;
     return menu;
 }
+- (void)exportDiagnostics:(id)sender {
+    NSSavePanel *panel=NSSavePanel.savePanel; panel.nameFieldStringValue=@"codex-buddy-diagnostics.json";
+    if ([panel runModal]!=NSModalResponseOK) return;
+    NSMutableArray *sources=NSMutableArray.new;
+    for (NSDictionary *source in SnapshotSources(ReadJSON(@"snapshot.json"))) {
+        NSMutableDictionary *item=NSMutableDictionary.new;
+        for (NSString *key in @[@"id",@"state",@"error_code",@"last_success"]) if (source[key]) item[key]=source[key];
+        [sources addObject:item];
+    }
+    NSDictionary *payload=@{@"version":UpdaterCurrentVersion(),@"sources":sources,@"monitor":self.monitorSupervisor.diagnostic ?: @"",@"integration":self.integrationDiagnostics.summary ?: @{},@"ax_notifications":self.inputMirror.axNotificationDiagnostics ?: @{},@"input_mirror":self.inputMirror.syncDiagnostics ?: @{}};
+    NSError *error=nil; NSData *data=[NSJSONSerialization dataWithJSONObject:payload options:NSJSONWritingPrettyPrinted error:&error];
+    BOOL ok=data && [data writeToURL:panel.URL options:NSDataWritingAtomic error:&error];
+    [self showToast:ok?@"已导出诊断信息（不含输入正文）":@"诊断导出失败" isError:!ok duration:3];
+}
 - (BOOL)isDoNotDisturbEnabled {
-    return [self.celebration.settings[@"doNotDisturb"] boolValue];
+    return [self.settingsStore.mutableSettings[@"doNotDisturb"] boolValue];
 }
 - (void)toggleDoNotDisturbFromMenu:(id)sender {
     BOOL next = ![self isDoNotDisturbEnabled];
-    self.celebration.settings[@"doNotDisturb"] = @(next);
-    [self.celebration saveChange:@"doNotDisturb"];
-    [self showToast:next ? @"已开启勿扰模式（暂停庆祝与自动弹出）" : @"已关闭勿扰模式" isError:NO duration:2.4];
+    self.settingsStore.mutableSettings[@"doNotDisturb"] = @(next);
+    BOOL saved=[self.celebration saveChange:@"doNotDisturb" error:NULL];
+    if (saved) [self showToast:next ? @"已开启勿扰模式（暂停庆祝与自动弹出）" : @"已关闭勿扰模式" isError:NO duration:2.4];
 }
 - (void)checkForUpdates:(id)sender {
     [self.updater checkForUpdatesInteractive:YES completion:nil];
+}
+- (void)reportSettingsSaveFailure:(NSError *)error {
+    self.collapsed=NO;
+    [self.panel orderFrontRegardless]; // Non-activating panel: make the failure visible even when settings are closed.
+    [self showToast:@"设置保存失败，重启后可能恢复原值，请重试" isError:YES duration:4];
 }
 - (void)showToast:(NSString *)message isError:(BOOL)isError duration:(NSTimeInterval)duration {
     [self.toastTimer invalidate];
@@ -758,11 +862,11 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     }
 }
 - (BOOL)isAutoCollapseEnabled {
-    return [self.celebration.settings[@"autoCollapsePanel"] boolValue];
+    return [self.settingsStore.mutableSettings[@"autoCollapsePanel"] boolValue];
 }
 - (void)toggleAutoCollapseFromMenu:(id)sender {
     BOOL next = ![self isAutoCollapseEnabled];
-    self.celebration.settings[@"autoCollapsePanel"] = @(next);
+    self.settingsStore.mutableSettings[@"autoCollapsePanel"] = @(next);
     self.celebration.autoCollapseCheckbox.state = next ? NSControlStateValueOn : NSControlStateValueOff;
     [self.celebration saveChange:@"autoCollapsePanel"];
 }
@@ -818,13 +922,13 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     }
 }
 - (void)toggleInputMirrorFromMenu:(id)sender {
-    BOOL next = ![self.celebration.settings[@"inputMirrorEnabled"] boolValue];
-    self.celebration.settings[@"inputMirrorEnabled"] = @(next);
+    BOOL next = ![self.settingsStore.mutableSettings[@"inputMirrorEnabled"] boolValue];
+    self.settingsStore.mutableSettings[@"inputMirrorEnabled"] = @(next);
     self.celebration.inputMirrorCheckbox.state = next ? NSControlStateValueOn : NSControlStateValueOff;
     [self.celebration saveChange:@"inputMirrorEnabled"];
 }
 - (void)applyInputMirrorSettingFromUser:(BOOL)fromUser {
-    BOOL enabled = [self.celebration.settings[@"inputMirrorEnabled"] boolValue];
+    BOOL enabled = [self.settingsStore.mutableSettings[@"inputMirrorEnabled"] boolValue];
     self.inputMirror.enabled = enabled;
     if (!enabled) {
         self.celebration.inputMirrorHint.stringValue = @"已关闭 · 开启后仅对已支持的 AI 应用输入框生效";
@@ -1033,7 +1137,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
 
 - (void)dismissAntigravityNotice:(id)sender {
     if (self.antigravityNeedsPermission) {
-        self.celebration.settings[@"suppressAntigravityPermissionPrompt"] = @YES;
+        self.settingsStore.mutableSettings[@"suppressAntigravityPermissionPrompt"] = @YES;
         [self.celebration saveChange:@"suppressAntigravityPermissionPrompt"];
     }
     self.antigravityNotice = nil;
@@ -1042,8 +1146,8 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
 }
 
 - (void)requestAntigravityAccess:(id)sender {
-    if ([self.celebration.settings[@"suppressAntigravityPermissionPrompt"] boolValue]) {
-        self.celebration.settings[@"suppressAntigravityPermissionPrompt"] = @NO;
+    if ([self.settingsStore.mutableSettings[@"suppressAntigravityPermissionPrompt"] boolValue]) {
+        self.settingsStore.mutableSettings[@"suppressAntigravityPermissionPrompt"] = @NO;
         [self.celebration saveChange:@"suppressAntigravityPermissionPrompt"];
     }
     NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
@@ -1057,7 +1161,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
     [clipboard clearContents];
     BOOL copied = [clipboard setString:conversationID forType:NSPasteboardTypeString];
-    if (copied && permission && [self.celebration.settings[@"suppressAntigravityPermissionPrompt"] boolValue]) {
+    if (copied && permission && [self.settingsStore.mutableSettings[@"suppressAntigravityPermissionPrompt"] boolValue]) {
         self.antigravityNotice = nil;
         self.antigravityNeedsPermission = NO;
         if (shouldRebuild) [self rebuild];
@@ -1223,7 +1327,7 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     return 4;
 }
 - (void)toggleHideUninstalledSources:(NSButton *)sender {
-    self.celebration.settings[@"hideUninstalledSources"] = @(sender.state == NSControlStateValueOn);
+    self.settingsStore.mutableSettings[@"hideUninstalledSources"] = @(sender.state == NSControlStateValueOn);
     [self.celebration saveChange:@"hideUninstalledSources"];
     self.sourcesSignature = nil;
     [self updateIntegrations];
@@ -1231,20 +1335,20 @@ static NSInteger SourceSortRank(NSDictionary *source) {
 - (void)toggleProviderEnabled:(NSButton *)sender {
     NSString *providerID = sender.identifier;
     if (!providerID.length) return;
-    NSMutableArray *disabled = [NSMutableArray arrayWithArray:[self.celebration.settings[@"disabledProviders"] isKindOfClass:NSArray.class] ? self.celebration.settings[@"disabledProviders"] : @[]];
+    NSMutableArray *disabled = [NSMutableArray arrayWithArray:[self.settingsStore.mutableSettings[@"disabledProviders"] isKindOfClass:NSArray.class] ? self.settingsStore.mutableSettings[@"disabledProviders"] : @[]];
     BOOL enabled = sender.state == NSControlStateValueOn;
     if (enabled) [disabled removeObject:providerID];
     else if (![disabled containsObject:providerID]) [disabled addObject:providerID];
-    self.celebration.settings[@"disabledProviders"] = disabled;
+    self.settingsStore.mutableSettings[@"disabledProviders"] = disabled;
     [self.celebration saveChange:@"disabledProviders"];
     self.sourcesSignature = nil;
     [self updateIntegrations];
 }
 - (void)updateIntegrations {
     NSDictionary *snapshot = ReadJSON(@"snapshot.json");
-    NSArray *rawSources = snapshot[@"sources"] ?: @[];
-    BOOL hideUninstalled = [self.celebration.settings[@"hideUninstalledSources"] boolValue];
-    NSArray *disabledList = [self.celebration.settings[@"disabledProviders"] isKindOfClass:NSArray.class] ? self.celebration.settings[@"disabledProviders"] : @[];
+    NSArray *rawSources = SnapshotSources(snapshot);
+    BOOL hideUninstalled = [self.settingsStore.mutableSettings[@"hideUninstalledSources"] boolValue];
+    NSArray *disabledList = [self.settingsStore.mutableSettings[@"disabledProviders"] isKindOfClass:NSArray.class] ? self.settingsStore.mutableSettings[@"disabledProviders"] : @[];
     NSString *signature = [NSString stringWithFormat:@"%@|%d|%@", [rawSources description], hideUninstalled, [disabledList description]];
     if ([signature isEqual:self.sourcesSignature]) return;
     self.sourcesSignature = signature;
@@ -1328,14 +1432,21 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     self.integrationSetup = [NSTask new];
     self.integrationSetup.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
     self.integrationSetup.arguments = arguments;
-    self.integrationSetup.standardOutput = NSFileHandle.fileHandleWithNullDevice;
-    self.integrationSetup.standardError = NSFileHandle.fileHandleWithNullDevice;
+    BoundedDiagnostics *diagnostics=BoundedDiagnostics.new;
+    self.integrationDiagnostics=diagnostics; [diagnostics attachToTask:self.integrationSetup];
     __weak PanelController *weakSelf = self;
     self.integrationSetup.terminationHandler = ^(NSTask *task) {
-        dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.sourcesSignature = nil; [weakSelf updateIntegrations]; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [diagnostics stop];
+            NSString *line = [NSString stringWithFormat:@"integration_exit=%d %@\n",task.terminationStatus,diagnostics.summary];
+            [line writeToFile:[DataDirectory() stringByAppendingPathComponent:@"integration-diagnostic.log"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            if (task.terminationStatus != 0) [weakSelf showToast:@"接入程序失败，请查看兼容与接入中的来源错误" isError:YES duration:3];
+            weakSelf.sourcesSignature = nil; [weakSelf updateIntegrations];
+        });
     };
     NSError *error = nil;
     if (![self.integrationSetup launchAndReturnError:&error]) {
+        [diagnostics stop];
         self.monitorError = @"接入程序启动失败，请检查 Python 3 是否已安装";
         [self rebuild];
     }
@@ -1417,13 +1528,13 @@ static NSInteger SourceSortRank(NSDictionary *source) {
             if ([sub[@"status"] isEqual:@"waiting"]) waiting++;
         }
     }
-    self.statusItem.button.image = MascotImage(self.celebration.settings[@"mascotID"],20);
+    self.statusItem.button.image = MascotImage(self.settingsStore.mutableSettings[@"mascotID"],20);
     self.statusItem.button.imagePosition = NSImageLeft;
     BOOL dnd = [self isDoNotDisturbEnabled];
     self.statusItem.button.title = dnd
         ? [NSString stringWithFormat:@" 🌙 %lu", (unsigned long)self.tasks.count]
         : [NSString stringWithFormat:@" %lu", (unsigned long)self.tasks.count];
-    NSString *roleName = MascotDefinition(self.celebration.settings[@"mascotID"])[@"name"];
+    NSString *roleName = MascotDefinition(self.settingsStore.mutableSettings[@"mascotID"])[@"name"];
     self.statusItem.button.toolTip = [NSString stringWithFormat:@"%@%@\n点击进入主面板，右键显示菜单",roleName, dnd ? @"（勿扰中）" : @""];
     NSScreen *screen = self.panel.screen ?: NSScreen.mainScreen;
     NSArray *historyPool = self.showingHistory ? [self filteredHistory] : @[];
@@ -1474,7 +1585,7 @@ static NSInteger SourceSortRank(NSDictionary *source) {
         NSMenuItem *item = [themes addItemWithTitle:themeTitles[index] action:@selector(changeTheme:) keyEquivalent:@""];
         item.target = self.celebration;
         item.tag = index;
-        item.state = index == [self.celebration.settings[@"theme"] integerValue] ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = index == [self.settingsStore.mutableSettings[@"theme"] integerValue] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     themesItem.submenu = themes;
     [panelMenu addItem:[NSMenuItem separatorItem]];
@@ -1483,7 +1594,7 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     collapseMenuItem.state = [self isAutoCollapseEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
     NSMenuItem *mirrorMenuItem = [panelMenu addItemWithTitle:@"全局输入镜像（⌥⌘M）" action:@selector(toggleInputMirrorFromMenu:) keyEquivalent:@""];
     mirrorMenuItem.target = self;
-    mirrorMenuItem.state = [self.celebration.settings[@"inputMirrorEnabled"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+    mirrorMenuItem.state = [self.settingsStore.mutableSettings[@"inputMirrorEnabled"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
     NSMenuItem *dndMenuItem = [panelMenu addItemWithTitle:@"勿扰模式" action:@selector(toggleDoNotDisturbFromMenu:) keyEquivalent:@""];
     dndMenuItem.target = self;
     dndMenuItem.state = dnd ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1507,7 +1618,7 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     title.toolTip = roleName;
     [root addSubview:title];
     MascotAvatarView *mascot = [[MascotAvatarView alloc] initWithFrame:self.collapsed ? NSMakeRect(8,4,32,32) : NSMakeRect(12,height-39,30,30)];
-    mascot.mascotID = self.celebration.settings[@"mascotID"];
+    mascot.mascotID = self.settingsStore.mutableSettings[@"mascotID"];
     mascot.state = allCompleted ? @"completed" : summaryStatus;
     mascot.toolTip = title.toolTip;
     mascot.accessibilityElement = YES; mascot.accessibilityLabel = title.toolTip;
@@ -1802,1312 +1913,30 @@ static NSInteger SourceSortRank(NSDictionary *source) {
 - (void)applicationWillTerminate:(NSNotification *)notification {
     [self unregisterMirrorHotKey];
     [self.celebration stop];
-    if (self.monitor.running) [self.monitor terminate];
+    [self.monitorSupervisor stop];
 }
 @end
-@interface CelebrationTestView : CelebrationView
-@property(strong) NSValue *testPointer;
-@end
-@implementation CelebrationTestView
-- (NSValue *)pointerInEffect { return self.testPointer; }
-@end
-
-static NSBitmapImageRep *RenderCelebration(CelebrationView *scene) {
-    NSBitmapImageRep *card = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-        pixelsWide:NSWidth(scene.bounds) pixelsHigh:NSHeight(scene.bounds)
-        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
-        colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-    [NSGraphicsContext saveGraphicsState];
-    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:card];
-    [scene drawRect:scene.bounds];
-    [NSGraphicsContext restoreGraphicsState];
-    return card;
-}
-
+#ifndef BUDDY_NATIVE_TESTS
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        NSArray *args = NSProcessInfo.processInfo.arguments;
-        // Legacy notify invocations are consumed by the shared event monitor.
-        if (args.count > 1 && ![args[1] isEqual:@"--watch"] && ![args[1] isEqual:@"--preview"] && ![args[1] hasPrefix:@"-psn_"]) return 0;
-        NSString *codexDirectory = [NSHomeDirectory() stringByAppendingPathComponent:@".codex"];
-        [NSFileManager.defaultManager createDirectoryAtPath:codexDirectory withIntermediateDirectories:YES attributes:nil error:NULL];
-        int lock = open([[codexDirectory stringByAppendingPathComponent:@"task-complete-popup-watch.lock"] fileSystemRepresentation], O_CREAT|O_RDWR,0600);
-        if (![args containsObject:@"--preview"] && (lock < 0 || flock(lock,LOCK_EX|LOCK_NB) != 0)) return 0;
-        [NSApplication sharedApplication];
-        PanelController *controller = [PanelController new];
-        controller.preview = args.count > 1 && [args[1] isEqual:@"--preview"];
-        controller.launchedInteractively = !controller.preview && ![args containsObject:@"--watch"];
-        NSApp.delegate = controller;
-        if (controller.preview) {
-            [NSFileManager.defaultManager createDirectoryAtPath:DataDirectory() withIntermediateDirectories:YES attributes:nil error:NULL];
-            if ([args containsObject:@"--quit-ui-test"]) {
-                [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidFinishLaunchingNotification
-                    object:NSApp queue:nil usingBlock:^(NSNotification *notification) {
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            NSMenuItem *quit = [controller statusMenu].itemArray.lastObject;
-                            if (![NSApp sendAction:quit.action to:quit.target from:quit]) exit(1);
-                        });
-                    }];
-                [NSApp run];
-                return 1;
-            }
-            [controller applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp]];
-            controller.collapsed = NO;
-            controller.tasks = @[
-                @{@"id":@"preview-input",@"turn":@"one",@"status":@"waiting",@"title":@"确认运营平台销售功能清单",@"project":@"Tuntas SmartBiz",@"detail":@"需要确认功能范围，请打开聊天选择。"},
-                @{@"id":@"preview-running",@"turn":@"two",@"status":@"running",@"title":@"优化全局任务浮窗",@"project":@"Codex任务管理器",@"detail":@"正在整合任务状态与紧凑提醒。"},
-                @{@"id":@"preview-done",@"turn":@"three",@"status":@"completed",@"title":@"更新移动端页面",@"project":@"Tuntas Mobile",@"detail":@"页面更新已完成，等待你确认。"}
-            ];
-            if ([args containsObject:@"--current"]) controller.tasks = ReadJSON(@"snapshot.json")[@"tasks"] ?: @[];
-            if ([args containsObject:@"--history"]) {
-                controller.history = ReadJSON(@"snapshot.json")[@"history"] ?: @[];
-                controller.showingHistory = YES;
-            }
-            if ([args containsObject:@"--collapsed"]) controller.collapsed = YES;
-            if ([args containsObject:@"--empty"]) controller.tasks = @[];
-            NSUInteger mascotArgument = [args indexOfObject:@"--mascot"];
-            if (mascotArgument != NSNotFound && mascotArgument+1 < args.count)
-                controller.celebration.settings[@"mascotID"] = MascotDefinition(args[mascotArgument+1])[@"id"];
-            [controller rebuild];
-            if ([args containsObject:@"--mascot-sheet"] || [args containsObject:@"--settings-preview"]) {
-                NSView *view;
-                if ([args containsObject:@"--mascot-sheet"]) view = [[MascotGalleryView alloc] initWithFrame:NSMakeRect(0,0,900,620)];
-                else {
-                    [controller.celebration buildSettings];
-                    [controller addMainPanelActions];
-                    [controller updateFloatingVisibilityButton];
-                    [controller.celebration.settingsWindow display];
-                    view = controller.celebration.settingsWindow.contentView;
-                }
-                NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
-                [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
-                [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:args[2] atomically:YES];
-                return 0;
-            }
-            if ([args containsObject:@"--history-ui-test"]) {
-                NSMutableArray *history = [NSMutableArray array];
-                for (NSInteger index = 0; index < 25; index++)
-                    [history addObject:@{@"id":[NSString stringWithFormat:@"history-%ld",(long)index],@"turn":@"old",@"status":@"completed",@"title":[NSString stringWithFormat:@"历史对话 %ld",(long)index+1],@"updated":@(1794960000-index)}];
-                controller.history = history;
-                TaskButton *tab = [TaskButton new]; tab.tag = 1;
-                [controller selectList:tab];
-                NSScrollView *(^list)(void) = ^{
-                    for (NSView *view in controller.panel.contentView.subviews)
-                        if ([view isKindOfClass:NSScrollView.class]) return (NSScrollView *)view;
-                    return (NSScrollView *)nil;
-                };
-                MascotAvatarView *avatar = nil;
-                NSMutableArray *tabs = [NSMutableArray array];
-                NSTextField *name = nil;
-                NSString *expectedName = MascotDefinition(controller.celebration.settings[@"mascotID"])[@"name"];
-                for (NSView *view in controller.panel.contentView.subviews) {
-                    if ([view isKindOfClass:NSTextField.class] && [((NSTextField *)view).stringValue isEqual:expectedName]) name = (NSTextField *)view;
-                    if ([view isKindOfClass:MascotAvatarView.class]) avatar = (MascotAvatarView *)view;
-                    if ([view isKindOfClass:TaskButton.class] && [@[@"当前",@"历史"] containsObject:((TaskButton *)view).title]) [tabs addObject:view];
-                }
-                NSCAssert(avatar && name && !name.hidden && tabs.count == 2, @"Header shows the cat, its full name and two short tab labels");
-                NSCAssert(NSMinX(name.frame) > NSMaxX(avatar.frame), @"The cat name appears next to the avatar");
-                for (NSView *button in tabs)
-                    NSCAssert(NSMinX(button.frame) > NSMaxX(name.frame) && fabs(NSMidY(button.frame)-NSMidY(avatar.frame)) < 1, @"Tabs sit to the right of the cat name on the same line");
-                NSCAssert(controller.panel.frame.size.height == 462, @"Single-line header + compact search bar keeps the history panel compact");
-                NSCAssert(controller.showingHistory && !controller.collapsed && list().documentView.subviews.count == 11, @"History defaults to ten rows plus load more");
-                controller.historyQuery = @"历史对话 25"; [controller rebuild];
-                NSCAssert(list().documentView.subviews.count == 1, @"History search must filter matching entries");
-                controller.historyQuery = @""; [controller rebuild];
-                [controller loadMoreHistory:nil];
-                NSCAssert(list().documentView.subviews.count == 21, @"Load more adds ten rows");
-                [controller loadMoreHistory:nil];
-                NSCAssert(list().documentView.subviews.count == 25, @"Last page hides load more");
-                TaskButton *open = nil;
-                for (NSView *view in list().documentView.subviews.firstObject.subviews)
-                    if ([view isKindOfClass:TaskButton.class]) open = (TaskButton *)view;
-                [open performClick:nil];
-                NSCAssert(controller.history.count == 25, @"Opening history retains the conversation");
-                controller.tasks = @[];
-                [controller selectList:tab];
-                NSCAssert(!controller.collapsed && list().documentView.subviews.count == 11, @"History remains available without active tasks and resets to ten");
-                controller.history = @[]; [controller rebuild];
-                NSCAssert(!controller.collapsed && !list(), @"Empty history displays an expanded empty state");
-                puts("History UI passed: default ten, pagination, navigation, reset and empty state");
-                return 0;
-            }
-            if ([args containsObject:@"--mascot-ui-test"]) {
-                CelebrationController *owner = controller.celebration;
-                [owner buildSettings];
-                NSMutableSet *identifiers = [NSMutableSet set], *artwork = [NSMutableSet set];
-                NSArray<NSDictionary *> *builtInRoles = [MascotCatalog() arrayByAddingObjectsFromArray:PresetAvatarCatalog()];
-                for (NSDictionary *role in builtInRoles) {
-                    [identifiers addObject:role[@"id"]];
-                    NSCAssert([role[@"name"] length] && [role[@"description"] length], @"Every role must have a name and personality");
-                    MascotChoiceButton *choice = nil;
-                    for (NSView *view in owner.settingsWindow.contentView.subviews)
-                        if ([view isKindOfClass:MascotChoiceButton.class] && [((MascotChoiceButton *)view).mascotID isEqual:role[@"id"]]) choice = (MascotChoiceButton *)view;
-                    NSCAssert(choice, @"Every role must have a selectable card");
-                    [choice performClick:nil];
-                    CelebrationController *restored = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                    NSCAssert([restored.settings[@"mascotID"] isEqual:role[@"id"]] && [owner.previewView.mascotID isEqual:role[@"id"]], @"Selection must persist and update the preview immediately");
-                    NSInteger selected = 0;
-                    for (NSView *view in owner.settingsWindow.contentView.subviews) if ([view isKindOfClass:MascotChoiceButton.class] && ((MascotChoiceButton *)view).chosen) selected++;
-                    NSCAssert(selected == 1, @"Exactly one role must be selected");
-                    NSCAssert([controller.statusItem.button.toolTip containsString:role[@"name"]] && controller.statusItem.button.image, @"Menu bar identity must follow selection");
-                    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:128 pixelsHigh:128 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-                    [NSGraphicsContext saveGraphicsState]; NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
-                    DrawMascot(role[@"id"],NSMakeRect(0,0,128,128),@"idle"); [NSGraphicsContext restoreGraphicsState];
-                    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                    NSCAssert(png.length > 200, @"Rendered mascot/avatar PNG must be non-empty");
-                    [artwork addObject:png];
-                }
-                NSCAssert(identifiers.count == 13 && artwork.count == 13, @"All 13 built-in mascots and cutout avatars must have distinct identifiers and artwork");
-
-                // Test custom avatar import + automatic solid-background removal + persistence + clear
-                NSString *syntheticSrc = [DataDirectory() stringByAppendingPathComponent:@"synthetic-upload.png"];
-                NSBitmapImageRep *srcRep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:128 pixelsHigh:128 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-                [NSGraphicsContext saveGraphicsState];
-                NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:srcRep];
-                [NSColor.blackColor setFill];
-                NSRectFill(NSMakeRect(0, 0, 128, 128));
-                [[NSColor colorWithSRGBRed:0.95 green:0.55 blue:0.20 alpha:1.0] setFill];
-                [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(24, 24, 80, 80)] fill];
-                [NSGraphicsContext restoreGraphicsState];
-                [[srcRep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:syntheticSrc atomically:YES];
-
-                NSCAssert([owner importCustomAvatarAtURL:[NSURL fileURLWithPath:syntheticSrc]], @"Custom avatar import must succeed");
-                NSCAssert(MascotHasCustomAvatar() && [owner.settings[@"mascotID"] isEqual:@"custom"], @"Importing custom avatar must activate custom mascotID");
-                CelebrationController *restoredCustom = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert([restoredCustom.settings[@"mascotID"] isEqual:@"custom"], @"Custom avatar selection must persist across reload");
-                NSBitmapImageRep *cutRep = [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:[DataDirectory() stringByAppendingPathComponent:@"custom-avatar.png"]]];
-                NSCAssert(cutRep && [cutRep colorAtX:0 y:0].alphaComponent < 0.05 && [cutRep colorAtX:cutRep.pixelsWide/2 y:cutRep.pixelsHigh/2].alphaComponent > 0.9,
-                          @"Automatic background removal must strip black exterior corners while preserving centered subject");
-                [owner clearCustomAvatar:nil];
-                NSCAssert(!MascotHasCustomAvatar() && [owner.settings[@"mascotID"] isEqual:@"foreman"], @"Clearing custom avatar must fall back cleanly to foreman");
-
-                controller.collapsed = YES; [controller rebuild];
-                NSCAssert(controller.panel.frame.size.width == 206 && controller.panel.frame.size.height == 40, @"Identity changes must preserve compact capsule geometry");
-                puts("Mascots passed: 13 built-in designs, custom upload with auto background removal, persistence, menu and preview updates, and compact layout");
-                return 0;
-            }
-            if ([args containsObject:@"--integration-ui-test"]) {
-                NSString *uuid = @"01234567-89ab-cdef-0123-456789abcdef";
-                NSString *antigravityTask = [@"antigravity:" stringByAppendingString:uuid.uppercaseString];
-                NSCAssert([AntigravityConversationID(antigravityTask) isEqual:uuid] && !AntigravityConversationID(@"antigravity:malformed"), @"Antigravity must use the canonical conversation UUID from existing task records");
-                NSString *path = [@"/c/" stringByAppendingString:uuid];
-                NSURL *localConversation = [NSURL URLWithString:[@"https://127.0.0.1:50000" stringByAppendingFormat:@"%@?project=sample",path]];
-                NSURL *externalConversation = [NSURL URLWithString:[@"https://example.com:50000" stringByAppendingString:path]];
-                NSCAssert(AntigravityMatchesConversationURL(localConversation,uuid) &&
-                    !AntigravityMatchesConversationURL(externalConversation,uuid) &&
-                    !AntigravityMatchesConversationURL(localConversation,@"01234567-89ab-cdef-0123-456789abcdff"),
-                    @"Acknowledge only a local Antigravity view displaying the exact target conversation");
-                for (NSString *provider in @[@"claude",@"cursor",@"copilot",@"antigravity",@"gemini",@"windsurf",@"opencode",@"trae",@"codebuddy",@"qoder",@"qwencode",@"qianwen",@"deepseek",@"minimax",@"kimi"]) {
-                    for (NSString *status in @[@"running",@"waiting",@"completed"]) {
-                        NSString *taskID = [NSString stringWithFormat:@"%@:test-%@",provider,status];
-                        NSDictionary *task = @{@"id":taskID,@"provider":provider,@"source":provider,@"turn":@"round",@"status":status,@"title":@"其他软件任务",@"navigation":@"application",@"app":@"Test"};
-                        controller.tasks = @[task];
-                        controller.collapsed = NO;
-                        [controller rebuild];
-                        TaskButton *button = [TaskButton new]; button.threadID = taskID;
-                        [controller openTask:button];
-                        if ([status isEqual:@"running"]) {
-                            NSCAssert(controller.tasks.count == 1 && !controller.removingTasks.count && !ReadJSON(@"dismissed.json")[taskID], @"Opening a running app task must retain it");
-                        } else {
-                            NSCAssert([controller.removingTasks containsObject:taskID], @"Successful app navigation must animate reminder removal");
-                            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
-                            NSCAssert(!controller.tasks.count && [ReadJSON(@"dismissed.json")[taskID] isEqual:DismissalKey(task)], @"App navigation must persist a per-turn acknowledgement");
-                            PanelController *restored = [PanelController new];
-                            restored.dismissed = [ReadJSON(@"dismissed.json") mutableCopy];
-                            restored.removingTasks = [NSMutableSet set];
-                            NSDictionary *snapshot = @{@"tasks":@[task]};
-                            [[NSJSONSerialization dataWithJSONObject:snapshot options:0 error:NULL] writeToFile:[DataDirectory() stringByAppendingPathComponent:@"snapshot.json"] atomically:YES];
-                            [restored refresh];
-                            NSCAssert(!restored.tasks.count, @"A stale snapshot after restart must not restore an acknowledged reminder");
-                        }
-                    }
-                }
-                NSDictionary *pending = @{@"id":@"launch:test",@"turn":@"one",@"status":@"completed",@"title":@"打开失败重试"};
-                controller.tasks = @[pending];
-                [controller.openingTasks addObject:pending[@"id"]];
-                [controller finishOpeningTask:pending row:nil opened:NO];
-                NSCAssert(controller.tasks.count == 1 && !controller.removingTasks.count && !controller.openingTasks.count && !ReadJSON(@"dismissed.json")[pending[@"id"]], @"Failed launches must retain the reminder and permit retry");
-                NSDictionary *nextTurn = @{@"id":@"launch:test",@"turn":@"two",@"status":@"completed",@"title":@"后续任务"};
-                controller.tasks = @[nextTurn];
-                [controller finishOpeningTask:pending row:nil opened:YES];
-                NSCAssert(controller.tasks.count == 1 && !controller.removingTasks.count && !ReadJSON(@"dismissed.json")[pending[@"id"]], @"A delayed launch callback must not acknowledge a newer turn");
-                NSMenuItem *read = [NSMenuItem new]; read.representedObject = pending[@"id"];
-                [controller markTaskRead:read];
-                [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
-                NSCAssert(!controller.tasks.count && [ReadJSON(@"dismissed.json")[pending[@"id"]] isEqual:@"two:completed"], @"Explicit mark-read must still persist");
-                puts("Multi-client UI passed: 15 app sources, navigation acknowledgement, running retention, restart filtering, failed launch retry, late callbacks and manual read state");
-                return 0;
-            }
-            if ([args containsObject:@"--integrations-preview"]) {
-                controller.integrationsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,720,650) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-                [controller updateIntegrations];
-                [controller.integrationsWindow display];
-                NSView *view = controller.integrationsWindow.contentView;
-                NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
-                [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
-                [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:args[2] atomically:YES];
-                return 0;
-            }
-            if ([args containsObject:@"--celebration-preview"]) {
-                CelebrationView *art = [[CelebrationView alloc] initWithFrame:NSMakeRect(0,0,600,460)];
-                art.duration = 4; art.startTime = CACurrentMediaTime()-1.0; art.intensity = 0.8;
-                art.style = CelebrationPlaybackStyle([controller.celebration.settings[@"style"] integerValue], CelebrationRandomStyle);
-                art.mascotID = controller.celebration.settings[@"mascotID"];
-                NSUInteger styleArgument = [args indexOfObject:@"--style"];
-                if (styleArgument != NSNotFound && styleArgument+1 < args.count) art.style = [args[styleArgument+1] integerValue];
-                art.message = CelebrationRandomMessage(nil);
-                NSUInteger messageArgument = [args indexOfObject:@"--message-index"];
-                if (messageArgument != NSNotFound && messageArgument+1 < args.count)
-                    art.message = CelebrationMessages()[(NSUInteger)[args[messageArgument+1] integerValue]%CelebrationMessages().count];
-                art.reducedMotion = [args containsObject:@"--reduced-motion"];
-                if ([args containsObject:@"--cool"] || [args containsObject:@"--warm"]) art.palette = 1;
-                BOOL global = [args containsObject:@"--global"];
-                NSSize canvasSize = global ? NSMakeSize(1200,800) : art.bounds.size;
-                NSRect canvasBounds = NSMakeRect(0,0,canvasSize.width,canvasSize.height);
-                NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:canvasSize.width pixelsHigh:canvasSize.height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-                [NSGraphicsContext saveGraphicsState];
-                NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
-                [[NSColor colorWithCalibratedRed:0.12 green:0.14 blue:0.18 alpha:1] setFill];
-                NSRectFill(canvasBounds);
-                if ([args containsObject:@"--busy-background"]) {
-                    [[NSColor colorWithWhite:0.96 alpha:1] setFill]; NSRectFill(canvasBounds);
-                    NSDictionary *textAttributes = @{NSFontAttributeName:[NSFont systemFontOfSize:16], NSForegroundColorAttributeName:NSColor.blackColor};
-                    for (NSInteger row=0;row<25;row++)
-                        [@"背景文档  项目进度  正在处理的内容  1234567890  Background document" drawAtPoint:NSMakePoint(180,row*32) withAttributes:textAttributes];
-                }
-                CGContextRef previewContext = NSGraphicsContext.currentContext.CGContext;
-                CGContextBeginTransparencyLayer(previewContext,NULL);
-                if (global) {
-                    NSRect overlayFrame = CelebrationOverlayFrame(canvasBounds);
-                    NSAffineTransform *placement = [NSAffineTransform transform];
-                    [placement translateXBy:NSMinX(overlayFrame) yBy:NSMinY(overlayFrame)];
-                    [placement scaleXBy:NSWidth(overlayFrame)/NSWidth(art.bounds) yBy:NSHeight(overlayFrame)/NSHeight(art.bounds)];
-                    [placement concat];
-                }
-                [art drawRect:art.bounds];
-                CGContextEndTransparencyLayer(previewContext);
-                [NSGraphicsContext restoreGraphicsState];
-                [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:args[2] atomically:YES];
-                return 0;
-            }
-            if ([args containsObject:@"--input-mirror-ui-test"]) {
-                // 1. Default OFF
-                NSCAssert(![controller.celebration.settings[@"inputMirrorEnabled"] boolValue], @"Input mirror must be disabled by default");
-                NSCAssert(!controller.inputMirror.enabled && !controller.inputMirror.visible, @"Input mirror must start inactive and hidden");
-
-                // 2. Supported AI app allowlist, password exclusion & editable input classification
-                NSCAssert(InputMirrorIsSupportedAIApp(@"com.google.antigravity", @"Antigravity"), @"Antigravity must be supported");
-                NSCAssert(InputMirrorIsSupportedAIApp(@"com.openai.codex", @"Codex"), @"Codex must be supported");
-                NSCAssert(InputMirrorIsSupportedAIApp(@"com.todesktop.230313mzl4w4u92", @"Cursor"), @"Cursor must be supported");
-                NSCAssert(InputMirrorIsSupportedAIApp(@"com.alibaba.tongyi", @"千问"), @"Qianwen must be supported");
-                NSCAssert(!InputMirrorIsSupportedAIApp(@"com.apple.Safari", @"Safari"), @"Non-AI browser Safari must be ignored");
-                NSCAssert(!InputMirrorIsSupportedAIApp(@"com.tencent.xinWeChat", @"WeChat"), @"Non-AI app WeChat must be ignored");
-                NSCAssert(!InputMirrorIsSupportedAIApp(@"com.apple.finder", @"Finder"), @"Non-AI app Finder must be ignored");
-                NSCAssert(InputMirrorIsPlaceholderText(@"和 Codex 一起工作", nil, nil, nil, NSMakeRange(0, 0)), @"Codex placeholder must be filtered out when empty");
-                NSCAssert(InputMirrorIsPlaceholderText(@"Ask anything...", nil, @"Ask anything…", nil, NSMakeRange(0, 0)), @"Description-matching placeholder must be filtered out");
-                NSCAssert(!InputMirrorIsPlaceholderText(@"和 Codex 一起工作，帮我写测试", nil, nil, nil, NSMakeRange(14, 0)), @"Real user text must never be filtered out");
-                NSCAssert(InputMirrorIsSecureMetadata(@"AXSecureTextField", nil, nil, NO), @"AXSecureTextField role must be excluded");
-                NSCAssert(InputMirrorIsSecureMetadata(@"AXTextField", @"AXSecureTextField", nil, NO), @"AXSecureTextField subrole must be excluded");
-                NSCAssert(InputMirrorIsSecureMetadata(@"AXTextField", nil, @"secure text field", NO), @"Secure role description must be excluded");
-                NSCAssert(InputMirrorIsSecureMetadata(@"AXTextField", nil, nil, YES), @"Protected field must be excluded");
-                NSCAssert(!InputMirrorIsEditableMetadata(@"AXTextField", @"AXSecureTextField", nil, NO, YES, YES, YES), @"Secure text field must never be mirrored");
-                NSCAssert(InputMirrorIsEditableMetadata(@"AXTextField", nil, nil, NO, NO, YES, YES), @"Standard AXTextField must be mirrored");
-                NSCAssert(InputMirrorIsEditableMetadata(@"AXTextArea", nil, nil, NO, NO, YES, YES), @"Standard AXTextArea must be mirrored");
-                NSCAssert(InputMirrorIsEditableMetadata(@"AXGroup", nil, nil, NO, YES, NO, YES), @"Editable contenteditable AXGroup must be mirrored");
-                NSCAssert(!InputMirrorIsEditableMetadata(@"AXButton", nil, nil, NO, NO, NO, NO), @"Non-editable AXButton must not be mirrored");
-
-                // 3. Control panel toggle & persistence
-                [controller showMainPanel:nil];
-                NSCAssert(controller.celebration.inputMirrorCheckbox != nil, @"Main panel must show input mirror checkbox");
-                NSCAssert(controller.celebration.inputMirrorCheckbox.state == NSControlStateValueOff, @"Checkbox must start unchecked");
-                controller.celebration.inputMirrorCheckbox.state = NSControlStateValueOn;
-                [controller.celebration changeSetting:controller.celebration.inputMirrorCheckbox];
-                NSCAssert(controller.inputMirror.enabled, @"Enabling checkbox must enable input mirror");
-                CelebrationController *reloaded = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert([reloaded.settings[@"inputMirrorEnabled"] boolValue], @"Input mirror enabled state must persist");
-
-                // 4. Mirror display, rich list formatting, larger typography & direct interactivity
-                controller.inputMirror.defaultsKeyPrefix = @"InputMirrorUITest";
-                [controller.inputMirror resetSavedPosition];
-                NSString *formattedSample = @"1. 有序列表一\n2. 有序列表二\n- 一级无序列表与 `代码`\n  ◦ 二级无序列表\n    ▪ 三级无序列表\n\t+ Tab 缩进二级\n\t\t* Tab 缩进三级";
-                [controller.inputMirror updateMirroredText:formattedSample selection:NSMakeRange(3, 2) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror showPreviewSample];
-                NSCAssert(controller.inputMirror.visible, @"Preview must display input mirror panel");
-                NSCAssert(controller.inputMirror.panel.becomesKeyOnlyIfNeeded, @"Panel must only become key when user interacts with text view");
-                NSCAssert(controller.inputMirror.textView.editable && controller.inputMirror.textView.selectable, @"Mirror text view must support direct deletion, newline and cursor movement without an Edit button");
-                NSCAssert(controller.inputMirror.textView.font.pointSize == 15.0, @"Body font must be comfortable 15pt size");
-                NSCAssert([InputMirrorSummaryText(@"第一行\n第二行") isEqualToString:@"7 字 · 2 行"], @"Summary must count characters and lines");
-                NSAttributedString *rich = InputMirrorFormatAttributedText(formattedSample,
-                                                                           [NSFont systemFontOfSize:17.0],
-                                                                           NSColor.labelColor,
-                                                                           NSColor.systemBlueColor,
-                                                                           NSColor.secondaryLabelColor,
-                                                                           NSColor.quaternaryLabelColor,
-                                                                           NSMakeRange(0, 0),
-                                                                           NO);
-                NSCAssert([rich.string isEqualToString:formattedSample], @"Rich formatting must preserve exact string length and indices");
-                NSParagraphStyle *olPara = [rich attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
-                NSUInteger ul1Index = [formattedSample rangeOfString:@"- 一级"].location;
-                NSUInteger ul2Index = [formattedSample rangeOfString:@"  ◦ 二级"].location;
-                NSUInteger ul3Index = [formattedSample rangeOfString:@"    ▪ 三级"].location;
-                NSUInteger tab2Index = [formattedSample rangeOfString:@"\t+ Tab"].location;
-                NSUInteger tab3Index = [formattedSample rangeOfString:@"\t\t* Tab"].location;
-                NSParagraphStyle *ul1Para = [rich attribute:NSParagraphStyleAttributeName atIndex:ul1Index effectiveRange:NULL];
-                NSParagraphStyle *ul2Para = [rich attribute:NSParagraphStyleAttributeName atIndex:ul2Index effectiveRange:NULL];
-                NSParagraphStyle *ul3Para = [rich attribute:NSParagraphStyleAttributeName atIndex:ul3Index effectiveRange:NULL];
-                NSParagraphStyle *tab2Para = [rich attribute:NSParagraphStyleAttributeName atIndex:tab2Index effectiveRange:NULL];
-                NSParagraphStyle *tab3Para = [rich attribute:NSParagraphStyleAttributeName atIndex:tab3Index effectiveRange:NULL];
-                NSCAssert(olPara.headIndent > olPara.firstLineHeadIndent && ul1Para.headIndent > ul1Para.firstLineHeadIndent, @"Ordered and unordered lists must render with hanging indentation");
-                NSCAssert(ul2Para.firstLineHeadIndent > ul1Para.firstLineHeadIndent && ul3Para.firstLineHeadIndent > ul2Para.firstLineHeadIndent, @"Nested unordered lists must progressively increase first-line indentation");
-                NSCAssert(ul2Para.headIndent > ul1Para.headIndent && ul3Para.headIndent > ul2Para.headIndent, @"Nested unordered lists must progressively increase hanging indentation");
-                NSCAssert(tab2Para.headIndent > ul1Para.headIndent && tab3Para.headIndent > tab2Para.headIndent, @"Tab-indented nested unordered lists must progressively increase hanging indentation");
-                NSColor *ul1Color = [rich attribute:InputMirrorListBulletColorAttributeName atIndex:ul1Index effectiveRange:NULL];
-                NSColor *ul2Color = [rich attribute:InputMirrorListBulletColorAttributeName atIndex:ul2Index + 2 effectiveRange:NULL];
-                NSColor *ul3Color = [rich attribute:InputMirrorListBulletColorAttributeName atIndex:ul3Index + 4 effectiveRange:NULL];
-                NSCAssert(ul1Color.alphaComponent > ul2Color.alphaComponent && ul2Color.alphaComponent > ul3Color.alphaComponent, @"Nested unordered list bullets must visually step down in emphasis by level");
-
-                // 5. Cross-screen drag memory & unplug fallback
-                NSRect customFrame = NSMakeRect(NSMinX(NSScreen.mainScreen.visibleFrame) + 90,
-                                                NSMinY(NSScreen.mainScreen.visibleFrame) + 120,
-                                                600, 216);
-                [controller.inputMirror.panel setFrame:customFrame display:YES];
-                [controller.inputMirror windowDidMove:[NSNotification notificationWithName:NSWindowDidMoveNotification object:controller.inputMirror.panel]];
-                NSString *savedFrameStr = [NSUserDefaults.standardUserDefaults stringForKey:@"InputMirrorUITestFrame"];
-                NSCAssert(savedFrameStr.length > 0 && NSEqualRects(NSRectFromString(savedFrameStr), customFrame), @"Moved frame must be persisted");
-                NSRect offscreenSaved = NSMakeRect(-99999, -99999, 600, 216);
-                NSRect recovered = InputMirrorRestoredFrame(offscreenSaved, 999999, NSScreen.screens, NSScreen.mainScreen);
-                NSCAssert(NSIntersectsRect(NSScreen.mainScreen.visibleFrame, recovered), @"Disconnected screen frame must fall back to visible main screen");
-
-                // 6. Direct Shift+Enter newline, Backspace deletion & Enter send-to-auto-close
-                __block NSString *syncedText = nil;
-                __block BOOL sentFlag = NO;
-                controller.inputMirror.onSyncBack = ^(NSString *text, BOOL shouldSend) {
-                    syncedText = text;
-                    sentFlag = shouldSend;
-                };
-                [controller.inputMirror updateMirroredText:@"Hello!" selection:NSMakeRange(6, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(6, 0)];
-                [controller.inputMirror.textView deleteBackward:nil];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"Hello"], @"Direct deletion must work inside floating input");
-                NSEvent *shiftReturn = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagShift timestamp:0 windowNumber:0 context:nil characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
-                [controller.inputMirror.textView keyDown:shiftReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"Hello\n"] && !sentFlag, @"Shift+Enter must insert newline without sending");
-                NSEvent *plainReturn = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert(sentFlag && [syncedText isEqualToString:@"Hello\n"], @"Enter must sync text and trigger send");
-                NSCAssert(!controller.inputMirror.visible, @"Mirror panel must automatically close after send");
-
-                // 6b. Smart multi-level list editing (Shift+Enter continue/outdent/exit, Tab/Shift+Tab indent/outdent, Backspace outdent/exit)
-                NSEvent *tabKey = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\t" charactersIgnoringModifiers:@"\t" isARepeat:NO keyCode:48];
-                NSEvent *shiftTabKey = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagShift timestamp:0 windowNumber:0 context:nil characters:@"\x19" charactersIgnoringModifiers:@"\t" isARepeat:NO keyCode:48];
-                NSEvent *deleteKey = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\x7f" charactersIgnoringModifiers:@"\x7f" isARepeat:NO keyCode:51];
-
-                // Unordered list: continue -> Tab indent x2 -> Backspace outdent x2 -> exit list
-                [controller.inputMirror updateMirroredText:@"- 第一项" selection:NSMakeRange(5, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(5, 0)];
-                [controller.inputMirror.textView keyDown:shiftReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- 第一项\n- "], @"Shift+Enter on unordered list must continue unordered list");
-                [controller.inputMirror.textView keyDown:tabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- 第一项\n  - "], @"Tab must indent to level-2 unordered list");
-                [controller.inputMirror.textView keyDown:tabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- 第一项\n    - "], @"Second Tab must indent to level-3 unordered list");
-                [controller.inputMirror.textView keyDown:deleteKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- 第一项\n  - "], @"Backspace at level-3 prefix must outdent to level-2");
-                [controller.inputMirror.textView keyDown:deleteKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- 第一项\n- "], @"Backspace at level-2 prefix must outdent to level-1");
-                [controller.inputMirror.textView keyDown:deleteKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- 第一项\n"], @"Backspace at level-1 prefix must exit unordered list");
-
-                // Unicode bullet cycling (• -> ◦ -> ▪) on Tab / Shift+Tab
-                [controller.inputMirror updateMirroredText:@"• 主项" selection:NSMakeRange(4, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(4, 0)];
-                [controller.inputMirror.textView keyDown:shiftReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"• 主项\n• "], @"Shift+Enter must preserve Unicode bullet");
-                [controller.inputMirror.textView keyDown:tabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"• 主项\n  ◦ "], @"Tab on • must cycle to level-2 ◦");
-                [controller.inputMirror.textView keyDown:tabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"• 主项\n    ▪ "], @"Second Tab on ◦ must cycle to level-3 ▪");
-                [controller.inputMirror.textView keyDown:shiftTabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"• 主项\n  ◦ "], @"Shift+Tab on ▪ must outdent back to ◦");
-
-                // Non-empty nested item Backspace at prefix boundary preserves item text while outdenting
-                [controller.inputMirror updateMirroredText:@"  - 子项" selection:NSMakeRange(4, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(4, 0)];
-                [controller.inputMirror.textView keyDown:deleteKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- 子项"] && controller.inputMirror.textView.selectedRange.location == 2, @"Backspace at nested prefix boundary must outdent while keeping text");
-                [controller.inputMirror.textView keyDown:deleteKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"子项"] && controller.inputMirror.textView.selectedRange.location == 0, @"Backspace at top-level prefix boundary must exit list while keeping text");
-
-                // Empty nested item Shift+Enter outdents then exits
-                [controller.inputMirror updateMirroredText:@"  - " selection:NSMakeRange(4, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(4, 0)];
-                [controller.inputMirror.textView keyDown:shiftReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- "], @"Shift+Enter on empty nested item must outdent");
-                [controller.inputMirror.textView keyDown:shiftReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@""], @"Shift+Enter on empty top-level item must exit list");
-
-                // Ordered list & task list smart continuation + indent/outdent renumbering
-                [controller.inputMirror updateMirroredText:@"1. 第一步" selection:NSMakeRange(6, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(6, 0)];
-                [controller.inputMirror.textView keyDown:shiftReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"1. 第一步\n2. "], @"Shift+Enter on ordered list must auto-increment number");
-                [controller.inputMirror.textView keyDown:tabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"1. 第一步\n  1. "], @"Tab on ordered list must start sub-list at 1.");
-                [controller.inputMirror.textView keyDown:shiftTabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"1. 第一步\n2. "], @"Shift+Tab on ordered list must restore parent sequence number");
-
-                [controller.inputMirror updateMirroredText:@"- [x] 已完成" selection:NSMakeRange(9, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(9, 0)];
-                [controller.inputMirror.textView keyDown:shiftReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"- [x] 已完成\n- [ ] "], @"Shift+Enter on checked task item must create unchecked next task");
-
-                // 7. Task jump suppression until next external mouse click
-                [controller.inputMirror showPreviewSample];
-                NSCAssert(controller.inputMirror.visible, @"Panel visible before task jump");
-                [controller.inputMirror suppressAutoPopupUntilNextClick];
-                NSCAssert(!controller.inputMirror.visible && controller.inputMirror.awaitingUserClickAfterJump, @"Task jump must hide mirror and suppress auto-popup until next click");
-                [controller.inputMirror handleExternalMouseClick];
-                NSCAssert(!controller.inputMirror.awaitingUserClickAfterJump, @"External mouse click must clear jump suppression");
-
-                // 7b. IME placeholder hiding, auto-height growth clamp, Cmd+A select-all & 4 designer styles
-                [controller.inputMirror updateMirroredText:@"" selection:NSMakeRange(0, 0) appName:@"Codex" appIcon:nil];
-                NSCAssert(controller.inputMirror.textView.showingMirrorPlaceholder, @"Placeholder must show when empty");
-                [controller.inputMirror.textView setMarkedText:@"nihao" selectedRange:NSMakeRange(5, 0) replacementRange:NSMakeRange(0, 0)];
-                NSCAssert(!controller.inputMirror.textView.showingMirrorPlaceholder, @"Placeholder must hide immediately during Pinyin/IME composition");
-                [controller.inputMirror.textView unmarkText];
-
-                NSCAssert(InputMirrorTargetHeightForContentHeight(20) == 112.0, @"Short text must use compact min height");
-                NSCAssert(InputMirrorTargetHeightForContentHeight(200) > 180.0 && InputMirrorTargetHeightForContentHeight(200) < 360.0, @"Multi-line text must grow height adaptively");
-                NSCAssert(InputMirrorTargetHeightForContentHeight(900) == 360.0, @"Tall text must clamp to max height");
-
-                [controller.inputMirror updateMirroredText:@"Select me all" selection:NSMakeRange(0, 0) appName:@"Codex" appIcon:nil];
-                NSEvent *cmdA = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil characters:@"a" charactersIgnoringModifiers:@"a" isARepeat:NO keyCode:0];
-                BOOL handledCmdA = [controller.inputMirror.textView performKeyEquivalent:cmdA];
-                NSCAssert(handledCmdA && NSEqualRanges(controller.inputMirror.textView.selectedRange, NSMakeRange(0, 13)), @"Cmd+A must select all text in accessory app");
-
-                NSCAssert(InputMirrorStyleTitles().count == 4 && controller.celebration.inputMirrorStyleControl.numberOfItems == 4, @"Must provide 4 selectable input mirror styles");
-                [controller.celebration.inputMirrorStyleControl selectItemAtIndex:InputMirrorStyleTerminal];
-                [controller.celebration changeSetting:controller.celebration.inputMirrorStyleControl];
-                NSCAssert(controller.inputMirror.style == InputMirrorStyleTerminal, @"Style selector must update mirror style");
-                CelebrationController *styleReloaded = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert([styleReloaded.settings[@"inputMirrorStyle"] integerValue] == InputMirrorStyleTerminal, @"Selected input mirror style must persist");
-
-                // 7c. Slash / dollar skill autocomplete & native menu handoff
-                NSString *parsedQuery = nil;
-                InputMirrorSkillTrigger trig1 = InputMirrorParseSkillTrigger(@"/git", NSMakeRange(4, 0), &parsedQuery);
-                NSCAssert(trig1.active && trig1.triggerChar == '/' && NSEqualRanges(trig1.tokenRange, NSMakeRange(0, 4)) && [parsedQuery isEqualToString:@"git"], @"Leading /query must trigger skill picker");
-                InputMirrorSkillTrigger trig2 = InputMirrorParseSkillTrigger(@"请用 /prd 帮我写", NSMakeRange(7, 0), &parsedQuery);
-                NSCAssert(trig2.active && trig2.triggerChar == '/' && NSEqualRanges(trig2.tokenRange, NSMakeRange(3, 4)) && [parsedQuery isEqualToString:@"prd"], @"Mid-sentence /query after space must trigger skill picker");
-                InputMirrorSkillTrigger trig3 = InputMirrorParseSkillTrigger(@"https://example.com", NSMakeRange(19, 0), &parsedQuery);
-                NSCAssert(!trig3.active, @"URL must not trigger skill picker");
-                InputMirrorSkillTrigger trig4 = InputMirrorParseSkillTrigger(@"/Users/yeah", NSMakeRange(11, 0), &parsedQuery);
-                NSCAssert(!trig4.active, @"File path must not trigger skill picker");
-                InputMirrorSkillTrigger trig5 = InputMirrorParseSkillTrigger(@"$m5", NSMakeRange(3, 0), &parsedQuery);
-                NSCAssert(trig5.active && trig5.triggerChar == '$' && [parsedQuery isEqualToString:@"m5"], @"Dollar trigger must activate skill picker");
-
-                // Temp directory SKILL.md scanning & fuzzy/Chinese filtering
-                NSString *tmpSkillHome = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"im-skill-test-%d", getpid()]];
-                NSString *tmpGitSkillDir = [tmpSkillHome stringByAppendingPathComponent:@".codex/skills/git-sync"];
-                NSString *tmpSysSkillDir = [tmpSkillHome stringByAppendingPathComponent:@".codex/skills/.system/imagegen"];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpGitSkillDir withIntermediateDirectories:YES attributes:nil error:nil];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpSysSkillDir withIntermediateDirectories:YES attributes:nil error:nil];
-                [@"---\nname: git-sync\ndescription: 同步 GitHub 仓库与分支\n---\nBody" writeToFile:[tmpGitSkillDir stringByAppendingPathComponent:@"SKILL.md"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                [@"---\nname: \"imagegen\"\ndescription: \"Generate bitmap visuals\"\n---\n" writeToFile:[tmpSysSkillDir stringByAppendingPathComponent:@"SKILL.md"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                NSArray<InputMirrorSkillItem *> *loadedSkills = InputMirrorLoadSkillsForApp(@"com.openai.codex", @"Codex", tmpSkillHome);
-                NSCAssert(loadedSkills.count == 2, @"Must scan user and .system Codex skills");
-                NSArray<InputMirrorSkillItem *> *fuzzyHits = InputMirrorFilterSkills(loadedSkills, @"gs");
-                NSCAssert(fuzzyHits.count == 1 && [fuzzyHits.firstObject.name isEqualToString:@"git-sync"], @"Subsequence fuzzy match must find git-sync");
-                NSArray<InputMirrorSkillItem *> *zhHits = InputMirrorFilterSkills(loadedSkills, @"仓库");
-                NSCAssert(zhHits.count == 1 && [zhHits.firstObject.name isEqualToString:@"git-sync"], @"Chinese description search must match git-sync");
-                [NSFileManager.defaultManager removeItemAtPath:tmpSkillHome error:nil];
-
-                // Interactive popover selection, Esc dismissal & native handoff
-                controller.inputMirror.overrideSkillsForTesting = loadedSkills;
-                __block NSString *handoffCaptured = nil;
-                controller.inputMirror.onNativeSlashHandoff = ^(NSString *text) {
-                    handoffCaptured = text;
-                };
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"帮我 /git" selection:NSMakeRange(7, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(controller.inputMirror.skillMenuVisible, @"Typing /git must display skill picker popover");
-                // Esc closes ONLY skill popover, not mirror panel
-                NSEvent *escKey = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:53];
-                [controller.inputMirror.textView keyDown:escKey];
-                NSCAssert(!controller.inputMirror.skillMenuVisible && controller.inputMirror.visible, @"Esc must close only skill menu while keeping input mirror open");
-
-                // Re-trigger and confirm with Enter -> inserts "$git-sync "
-                [controller.inputMirror updateMirroredText:@"帮我 /g" selection:NSMakeRange(5, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(5, 0)];
-                [controller.inputMirror.textView insertText:@"i" replacementRange:NSMakeRange(NSNotFound, 0)];
-                NSCAssert(controller.inputMirror.skillMenuVisible, @"Typing /gi must open skill menu");
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"帮我 $git-sync "], @"Enter on skill menu must replace /gi with $git-sync ");
-                NSCAssert(!controller.inputMirror.skillMenuVisible && controller.inputMirror.visible, @"Confirming skill must close popover and keep panel open");
-
-                // Unmatched /command still offers native handoff row and Enter triggers handoff
-                [controller.inputMirror updateMirroredText:@"/model" selection:NSMakeRange(6, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(controller.inputMirror.skillMenuVisible, @"Unmatched /command must still show native handoff action");
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([handoffCaptured isEqualToString:@"/model"] && !controller.inputMirror.visible, @"Confirming native handoff must pass /model and hide mirror panel");
-
-                // Price like $100 must NOT open skill menu
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"价格 $100" selection:NSMakeRange(7, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(!controller.inputMirror.skillMenuVisible, @"Unmatched $100 must not open skill popover");
-
-                // Cmd+/ shortcut directly triggers native slash handoff with appended /
-                handoffCaptured = nil;
-                [controller.inputMirror updateMirroredText:@"请检查" selection:NSMakeRange(3, 0) appName:@"Codex" appIcon:nil];
-                NSEvent *cmdSlash = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil characters:@"/" charactersIgnoringModifiers:@"/" isARepeat:NO keyCode:44];
-                BOOL handledCmdSlash = [controller.inputMirror.textView performKeyEquivalent:cmdSlash];
-                NSCAssert(handledCmdSlash && [handoffCaptured isEqualToString:@"请检查 /"], @"Cmd+/ must hand off to native slash menu with trailing /");
-                controller.inputMirror.overrideSkillsForTesting = nil;
-                controller.inputMirror.onNativeSlashHandoff = nil;
-
-                // 7d. @ mention parsing, multi-app compatibility, workspace file discovery & native @ handoff
-                InputMirrorSkillTrigger atTrig1 = InputMirrorParseSkillTrigger(@"@Input", NSMakeRange(6, 0), &parsedQuery);
-                NSCAssert(atTrig1.active && atTrig1.triggerChar == '@' && NSEqualRanges(atTrig1.tokenRange, NSMakeRange(0, 6)) && [parsedQuery isEqualToString:@"Input"], @"Leading @query must trigger mention picker");
-                InputMirrorSkillTrigger atTrig2 = InputMirrorParseSkillTrigger(@"帮我看看 @Sources/Input", NSMakeRange(19, 0), &parsedQuery);
-                NSCAssert(atTrig2.active && atTrig2.triggerChar == '@' && NSEqualRanges(atTrig2.tokenRange, NSMakeRange(5, 14)) && [parsedQuery isEqualToString:@"Sources/Input"], @"@path/to/file with inner slash must trigger mention picker");
-                InputMirrorSkillTrigger atTrig3 = InputMirrorParseSkillTrigger(@"帮我看看@Task", NSMakeRange(9, 0), &parsedQuery);
-                NSCAssert(atTrig3.active && atTrig3.triggerChar == '@' && NSEqualRanges(atTrig3.tokenRange, NSMakeRange(4, 5)) && [parsedQuery isEqualToString:@"Task"], @"Chinese text followed directly by @query must trigger mention picker");
-                InputMirrorSkillTrigger atTrigEmail = InputMirrorParseSkillTrigger(@"user@example.com", NSMakeRange(16, 0), &parsedQuery);
-                NSCAssert(!atTrigEmail.active, @"Email address must not trigger @ mention picker");
-                InputMirrorSkillTrigger atTrigEmail2 = InputMirrorParseSkillTrigger(@"foo.bar@test.io", NSMakeRange(15, 0), &parsedQuery);
-                NSCAssert(!atTrigEmail2.active, @"Dotted email address must not trigger @ mention picker");
-
-                // Multi-app built-in @ mentions & workspace file scanning
-                NSString *tmpWsRoot = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"im-mention-ws-%d", getpid()]];
-                NSString *tmpSrcDir = [tmpWsRoot stringByAppendingPathComponent:@"Sources"];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpSrcDir withIntermediateDirectories:YES attributes:nil error:nil];
-                [@"int main() { return 0; }\n" writeToFile:[tmpSrcDir stringByAppendingPathComponent:@"InputMirror.m"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                [@"# Readme\n" writeToFile:[tmpWsRoot stringByAppendingPathComponent:@"README.md"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-
-                NSArray<InputMirrorSkillItem *> *cursorMentions = InputMirrorLoadMentionsForApp(@"com.todesktop.230313mzl4w4u92", @"Cursor", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(cursorMentions, @"Codebase").count >= 1, @"Cursor must provide built-in @Codebase mention");
-                NSArray<InputMirrorSkillItem *> *fileHits = InputMirrorFilterSkills(cursorMentions, @"Input");
-                NSCAssert(fileHits.count >= 1 && [fileHits.firstObject.name isEqualToString:@"Sources/InputMirror.m"] && [fileHits.firstObject.insertPrefix isEqualToString:@"@"], @"Basename prefix search must rank Sources/InputMirror.m first");
-
-                NSArray<InputMirrorSkillItem *> *vscodeMentions = InputMirrorLoadMentionsForApp(@"com.microsoft.vscode", @"Visual Studio Code", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(vscodeMentions, @"workspace").count >= 1, @"VS Code must provide built-in @workspace mention");
-                NSArray<InputMirrorSkillItem *> *windsurfMentions = InputMirrorLoadMentionsForApp(@"com.exafunction.windsurf", @"Windsurf", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(windsurfMentions, @"mcp").count >= 1, @"Windsurf must provide built-in @mcp mention");
-                NSArray<InputMirrorSkillItem *> *traeMentions = InputMirrorLoadMentionsForApp(@"com.trae.app", @"TRAE", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(traeMentions, @"Builder").count >= 1, @"TRAE must provide built-in @Builder mention");
-                NSArray<InputMirrorSkillItem *> *codebuddyMentions = InputMirrorLoadMentionsForApp(@"com.tencent.codebuddy", @"CodeBuddy", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(codebuddyMentions, @"codebase").count >= 1, @"CodeBuddy must provide built-in @codebase mention");
-                NSArray<InputMirrorSkillItem *> *qoderMentions = InputMirrorLoadMentionsForApp(@"com.alibaba.qoder", @"Qoder", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(qoderMentions, @"workspace").count >= 1, @"Qoder must provide built-in @workspace mention");
-                NSArray<InputMirrorSkillItem *> *opencodeMentions = InputMirrorLoadMentionsForApp(@"ai.opencode.desktop", @"OpenCode", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(opencodeMentions, @"explore").count >= 1, @"OpenCode must provide built-in @explore mention");
-                NSArray<InputMirrorSkillItem *> *agMentions = InputMirrorLoadMentionsForApp(@"com.google.antigravity", @"Antigravity", tmpWsRoot);
-                NSCAssert(InputMirrorFilterSkills(agMentions, @"README").count >= 1 && InputMirrorFilterSkills(agMentions, @"terminal").count >= 1, @"Antigravity must provide workspace files and @terminal mention without fake @Files text");
-                NSArray<InputMirrorSkillItem *> *codexMentions = InputMirrorLoadMentionsForApp(@"com.openai.codex", @"Codex", tmpWsRoot);
-                NSArray<InputMirrorSkillItem *> *codexImHits = InputMirrorFilterSkills(codexMentions, @"im");
-                NSCAssert(codexImHits.count >= 1 && [codexImHits.firstObject.name isEqualToString:@"Sources/InputMirror.m"] && [codexImHits.firstObject.displayTitle isEqualToString:@"InputMirror.m"] && [codexImHits.firstObject.displayDetail isEqualToString:@"Sources/"], @"Codex @ mention must support camelCase acronym 'im' -> InputMirror.m with clean filename + directory detail");
-
-                // Workspace root resolution from Codex global state & VSCode-style storage.json
-                NSString *tmpResolverHome = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"im-ws-resolve-%d", getpid()]];
-                NSString *tmpCodexDir = [tmpResolverHome stringByAppendingPathComponent:@".codex"];
-                NSString *tmpCursorStorageDir = [tmpResolverHome stringByAppendingPathComponent:@"Library/Application Support/Cursor/User/globalStorage"];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpCodexDir withIntermediateDirectories:YES attributes:nil error:nil];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpCursorStorageDir withIntermediateDirectories:YES attributes:nil error:nil];
-                NSDictionary *codexState = @{
-                    @"electron-owner-value:selected-project:test": @{ @"type": @"local", @"projectId": @"proj-1" },
-                    @"local-projects": @{ @"proj-1": @{ @"id": @"proj-1", @"rootPaths": @[tmpWsRoot] } }
-                };
-                NSData *codexStateData = [NSJSONSerialization dataWithJSONObject:codexState options:0 error:nil];
-                [codexStateData writeToFile:[tmpCodexDir stringByAppendingPathComponent:@".codex-global-state.json"] atomically:YES];
-                NSDictionary *cursorStorage = @{
-                    @"windowsState": @{ @"lastActiveWindow": @{ @"folder": [NSURL fileURLWithPath:tmpWsRoot].absoluteString } }
-                };
-                NSData *cursorStorageData = [NSJSONSerialization dataWithJSONObject:cursorStorage options:0 error:nil];
-                [cursorStorageData writeToFile:[tmpCursorStorageDir stringByAppendingPathComponent:@"storage.json"] atomically:YES];
-                NSString *resolvedCodexWs = InputMirrorResolveWorkspaceRootForApp(@"com.openai.codex", @"Codex", tmpResolverHome);
-                NSString *resolvedCursorWs = InputMirrorResolveWorkspaceRootForApp(@"com.todesktop.230313mzl4w4u92", @"Cursor", tmpResolverHome);
-                NSCAssert([resolvedCodexWs isEqualToString:tmpWsRoot], @"Must resolve Codex active workspace root from .codex-global-state.json");
-                NSCAssert([resolvedCursorWs isEqualToString:tmpWsRoot], @"Must resolve Cursor active workspace root from storage.json");
-
-                // Also verify live .codex-global-state.sqlite takes priority over stale .codex-global-state.json
-                NSString *tmpLiveWsRoot = [tmpResolverHome stringByAppendingPathComponent:@"live-codex-ws"];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpLiveWsRoot withIntermediateDirectories:YES attributes:nil error:nil];
-                NSString *sqliteStatePath = [tmpCodexDir stringByAppendingPathComponent:@".codex-global-state.sqlite"];
-                sqlite3 *testStateDB = NULL;
-                if (sqlite3_open(sqliteStatePath.fileSystemRepresentation, &testStateDB) == SQLITE_OK && testStateDB) {
-                    sqlite3_exec(testStateDB, "CREATE TABLE settings (scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (scope, key)) WITHOUT ROWID;", NULL, NULL, NULL);
-                    NSString *selVal = @"{\"type\":\"local\",\"projectId\":\"live-proj\"}";
-                    NSString *lpVal = [NSString stringWithFormat:@"{\"live-proj\":{\"id\":\"live-proj\",\"rootPaths\":[\"%@\"]}}", tmpLiveWsRoot];
-                    NSString *insSql = [NSString stringWithFormat:@"INSERT INTO settings VALUES ('global','electron-owner-value:selected-project:u1','%@'),('global','local-projects','%@');", selVal, lpVal];
-                    sqlite3_exec(testStateDB, insSql.UTF8String, NULL, NULL, NULL);
-                    sqlite3_close(testStateDB);
-                }
-                NSString *resolvedLiveCodexWs = InputMirrorResolveWorkspaceRootForApp(@"com.openai.codex", @"ChatGPT", tmpResolverHome);
-                NSCAssert([resolvedLiveCodexWs isEqualToString:tmpLiveWsRoot], @"Live .codex-global-state.sqlite must override stale .codex-global-state.json");
-                [NSFileManager.defaultManager removeItemAtPath:tmpResolverHome error:nil];
-                [NSFileManager.defaultManager removeItemAtPath:tmpWsRoot error:nil];
-
-                // Interactive @ popover selection, unmatched native @ handoff & Cmd+Shift+2 shortcut
-                controller.inputMirror.overrideMentionsForTesting = codexMentions;
-                __block NSString *mentionHandoffCaptured = nil;
-                controller.inputMirror.onNativeMentionHandoff = ^(NSString *text) {
-                    mentionHandoffCaptured = text;
-                };
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"请检查 @Input" selection:NSMakeRange(10, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(controller.inputMirror.skillMenuVisible, @"Typing @Input must display mention picker popover");
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"请检查 @Sources/InputMirror.m "], @"Enter on @ mention menu must replace @Input with @Sources/InputMirror.m ");
-                NSCAssert(!controller.inputMirror.skillMenuVisible && controller.inputMirror.visible, @"Confirming @ mention must close popover and keep panel open");
-
-                // Unmatched @query offers native @ handoff and Enter triggers it
-                [controller.inputMirror updateMirroredText:@"引用 @未命中项" selection:NSMakeRange(8, 0) appName:@"Antigravity" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(controller.inputMirror.skillMenuVisible, @"Unmatched @query must still show native @ handoff action");
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([mentionHandoffCaptured isEqualToString:@"引用 @未命中项"] && !controller.inputMirror.visible, @"Confirming native @ handoff must pass @query and hide mirror panel");
-
-                // Cmd+Shift+2 (Cmd+@) shortcut directly triggers native @ handoff with appended @
-                mentionHandoffCaptured = nil;
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"请检查" selection:NSMakeRange(3, 0) appName:@"Cursor" appIcon:nil];
-                NSEvent *cmdAt = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:(NSEventModifierFlagCommand | NSEventModifierFlagShift) timestamp:0 windowNumber:0 context:nil characters:@"@" charactersIgnoringModifiers:@"2" isARepeat:NO keyCode:19];
-                BOOL handledCmdAt = [controller.inputMirror.textView performKeyEquivalent:cmdAt];
-                NSCAssert(handledCmdAt && [mentionHandoffCaptured isEqualToString:@"请检查 @"], @"Cmd+Shift+2 must hand off to native @ menu with trailing @");
-
-                // Conversation @ mentions loaded from snapshot.json trigger native @ handoff on Enter
-                NSString *tmpConvHome = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"im-conv-test-%d", getpid()]];
-                NSString *tmpTaskMgrDir = [tmpConvHome stringByAppendingPathComponent:@".codex/task-manager"];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpTaskMgrDir withIntermediateDirectories:YES attributes:nil error:nil];
-                NSDictionary *snapPayload = @{
-                    @"tasks": @[
-                        @{ @"provider": @"antigravity", @"title": @"修复登录超时问题", @"project": @"Codex任务管理器", @"updated": @(2000.0) },
-                        @{ @"provider": @"codex", @"title": @"Codex 独立会话", @"project": @"other", @"updated": @(3000.0) }
-                    ],
-                    @"history": @[
-                        @{ @"provider": @"antigravity", @"title": @"优化输入镜像浮窗", @"project": @"Codex任务管理器", @"updated": @(1500.0) }
-                    ]
-                };
-                NSData *snapData = [NSJSONSerialization dataWithJSONObject:snapPayload options:0 error:nil];
-                [snapData writeToFile:[tmpTaskMgrDir stringByAppendingPathComponent:@"snapshot.json"] atomically:YES];
-                NSArray<InputMirrorSkillItem *> *agConvs = InputMirrorLoadConversationMentionsForApp(@"com.google.antigravity", @"Antigravity", tmpConvHome);
-                [NSFileManager.defaultManager removeItemAtPath:tmpConvHome error:nil];
-                NSCAssert(agConvs.count == 2 && [agConvs.firstObject.name isEqualToString:@"修复登录超时问题"] && agConvs.firstObject.requiresNativeHandoff && [agConvs.firstObject.sourceLabel isEqualToString:@"对话"], @"Must load provider-filtered conversation mentions sorted by recency with requiresNativeHandoff");
-                mentionHandoffCaptured = nil;
-                controller.inputMirror.overrideMentionsForTesting = agConvs;
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"请参考 @登录" selection:NSMakeRange(7, 0) appName:@"Antigravity" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(controller.inputMirror.skillMenuVisible, @"Typing @登录 must match conversation mention");
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([mentionHandoffCaptured isEqualToString:@"请参考 @修复登录超时问题"] && !controller.inputMirror.visible, @"Selecting a conversation mention must hand off @<title> to native @ picker");
-
-                // Conversation title with spaces must extract a space-free native query token without appending duplicate @
-                InputMirrorSkillItem *spacedConv = [[InputMirrorSkillItem alloc] init];
-                spacedConv.name = @"App Mention Feature Compatibility";
-                spacedConv.summary = @"对话 · Codex任务管理器 · 回车在原应用绑定";
-                spacedConv.insertPrefix = @"@";
-                spacedConv.sourceLabel = @"对话";
-                spacedConv.requiresNativeHandoff = YES;
-                mentionHandoffCaptured = nil;
-                controller.inputMirror.overrideMentionsForTesting = @[spacedConv];
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"请参考 @Mention" selection:NSMakeRange(12, 0) appName:@"Antigravity" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(controller.inputMirror.skillMenuVisible, @"Typing @Mention must match spaced conversation title");
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([mentionHandoffCaptured isEqualToString:@"请参考 @Compatibility"] && !controller.inputMirror.visible, @"Spaced conversation title must hand off a single space-free query token without duplicate @");
-
-                controller.inputMirror.overrideMentionsForTesting = nil;
-                controller.inputMirror.overrideWorkspaceRootForTesting = nil;
-                controller.inputMirror.onNativeMentionHandoff = nil;
-
-                // 7d-extra. Deep Codex & Antigravity @ and / parity: official slash commands, ~/.agents/skills, category tabs, CJK auto-space, capsule chips, atomic chip backspace & structured native segment replay
-                NSArray<InputMirrorSkillItem *> *codexSlashCmds = InputMirrorLoadSlashCommandsForApp(@"com.openai.codex", @"Codex");
-                NSCAssert(codexSlashCmds.count >= 20 && [InputMirrorFilterSkills(codexSlashCmds, @"审查").firstObject.name isEqualToString:@"review"] && [InputMirrorFilterSkills(codexSlashCmds, @"压缩").firstObject.name isEqualToString:@"compact"], @"Codex must expose official slash commands with Chinese keyword search");
-                NSArray<InputMirrorSkillItem *> *agSlashCmds = InputMirrorLoadSlashCommandsForApp(@"com.google.antigravity", @"Antigravity");
-                NSCAssert(agSlashCmds.count >= 10 && [InputMirrorFilterSkills(agSlashCmds, @"规划").firstObject.name isEqualToString:@"plan"] && [InputMirrorFilterSkills(agSlashCmds, @"浏览器").firstObject.name isEqualToString:@"browser"], @"Antigravity must expose official slash commands with Chinese keyword search");
-
-                // ~/.agents/skills & workspace .agent/workflows discovery + Chinese display_name (agents/openai.yaml & # H1)
-                NSString *tmpAgentsHome = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"im-agents-home-%d", getpid()]];
-                NSString *tmpProdSkillDir = [tmpAgentsHome stringByAppendingPathComponent:@".agents/skills/prod-rd"];
-                NSString *tmpProdAgentsDir = [tmpProdSkillDir stringByAppendingPathComponent:@"agents"];
-                NSString *tmpTuntasSkillDir = [tmpAgentsHome stringByAppendingPathComponent:@".gemini/config/skills/tuntas-testing"];
-                NSString *tmpAgWfDir = [tmpAgentsHome stringByAppendingPathComponent:@"ws/.agent/workflows"];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpProdAgentsDir withIntermediateDirectories:YES attributes:nil error:nil];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpTuntasSkillDir withIntermediateDirectories:YES attributes:nil error:nil];
-                [NSFileManager.defaultManager createDirectoryAtPath:tmpAgWfDir withIntermediateDirectories:YES attributes:nil error:nil];
-                [@"---\nname: prod-rd\ndescription: 生产研发全流程技能\n---\n# 多agent协同\n" writeToFile:[tmpProdSkillDir stringByAppendingPathComponent:@"SKILL.md"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                [@"interface:\n  display_name: \"多agent协同\"\n  short_description: \"Antigravity 定方案，Codex 实施\"\n" writeToFile:[tmpProdAgentsDir stringByAppendingPathComponent:@"openai.yaml"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                [@"---\nname: tuntas-testing\ndescription: 自动化回归测试\n---\n\n# Tuntas 日常功能回归测试技能\n" writeToFile:[tmpTuntasSkillDir stringByAppendingPathComponent:@"SKILL.md"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                [@"---\ndescription: 发布工作流\n---\n# 线上发布核验\nSteps" writeToFile:[tmpAgWfDir stringByAppendingPathComponent:@"deploy-check.md"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                NSArray<InputMirrorSkillItem *> *codexSharedSkills = InputMirrorLoadSkillsForAppInWorkspace(@"com.openai.codex", @"Codex", nil, tmpAgentsHome);
-                NSCAssert(codexSharedSkills.count == 1 && [codexSharedSkills.firstObject.name isEqualToString:@"prod-rd"] && [codexSharedSkills.firstObject.displayTitle isEqualToString:@"多agent协同"] && [codexSharedSkills.firstObject.displayDetail isEqualToString:@"$prod-rd"] && [codexSharedSkills.firstObject.insertPrefix isEqualToString:@"$"], @"Codex must parse Chinese display_name from agents/openai.yaml alongside $slug");
-                NSCAssert([InputMirrorFilterSkills(codexSharedSkills, @"多agent").firstObject.name isEqualToString:@"prod-rd"] && [InputMirrorFilterSkills(codexSharedSkills, @"协同").firstObject.name isEqualToString:@"prod-rd"], @"Chinese display_name prefix and substring search must rank prod-rd first");
-                NSArray<InputMirrorSkillItem *> *agWfSkills = InputMirrorLoadSkillsForAppInWorkspace(@"com.google.antigravity", @"Antigravity", [tmpAgentsHome stringByAppendingPathComponent:@"ws"], tmpAgentsHome);
-                InputMirrorSkillItem *wfHit = InputMirrorFilterSkills(agWfSkills, @"线上发布").firstObject;
-                InputMirrorSkillItem *tuntasHit = InputMirrorFilterSkills(agWfSkills, @"回归测试").firstObject;
-                NSCAssert(wfHit != nil && [wfHit.name isEqualToString:@"deploy-check"] && [wfHit.displayTitle isEqualToString:@"线上发布核验"] && [wfHit.sourceLabel isEqualToString:@"工作流"], @"Antigravity must extract Chinese # H1 title for workflows");
-                NSCAssert(tuntasHit != nil && [tuntasHit.name isEqualToString:@"tuntas-testing"] && [tuntasHit.displayTitle isEqualToString:@"Tuntas 日常功能回归测试技能"], @"Antigravity must extract Chinese # H1 title for SKILL.md without openai.yaml");
-                [NSFileManager.defaultManager removeItemAtPath:tmpAgentsHome error:nil];
-
-                // Category tabs on Codex '/' (commands + skills), auto-confirmed command handoff vs inline $skill chip
-                controller.inputMirror.overrideSlashCommandsForTesting = codexSlashCmds;
-                controller.inputMirror.overrideSkillsForTesting = codexSharedSkills;
-                __block NSString *slashExecCaptured = nil;
-                controller.inputMirror.onNativeSlashHandoff = ^(NSString *text) {
-                    slashExecCaptured = text;
-                };
-                [controller.inputMirror reconcileExternalFocusText:@"" selection:NSMakeRange(0, 0) bundleID:@"com.openai.codex" appName:@"Codex" pid:42001 appIcon:nil sameTarget:NO];
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"/" selection:NSMakeRange(1, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSArray<NSString *> *slashCats = controller.inputMirror.availableSkillMenuCategories;
-                NSCAssert(controller.inputMirror.skillMenuVisible && [slashCats containsObject:@"commands"] && [slashCats containsObject:@"skills"], @"Codex '/' menu must expose commands and skills category tabs");
-                NSEvent *optRight = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagOption timestamp:0 windowNumber:0 context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:124];
-                [controller.inputMirror.textView keyDown:optRight];
-                NSCAssert([controller.inputMirror.activeSkillMenuCategoryKey isEqualToString:@"commands"], @"Option+Right must switch category tab to commands");
-                [controller.inputMirror.textView keyDown:optRight];
-                NSCAssert([controller.inputMirror.activeSkillMenuCategoryKey isEqualToString:@"skills"], @"Second Option+Right must switch category tab to skills");
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"$prod-rd "] && [controller.inputMirror.confirmedChipTokens containsObject:@"$prod-rd"], @"Confirming skill under '/' in Codex must insert $prod-rd chip and keep mirror open");
-
-                // Confirming Codex built-in '/compact' command triggers auto-confirmed native handoff
-                [controller.inputMirror updateMirroredText:@"/compact" selection:NSMakeRange(8, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                [controller.inputMirror.textView keyDown:plainReturn];
-                NSCAssert([slashExecCaptured isEqualToString:@"/compact"] && controller.inputMirror.lastNativeHandoffAutoConfirmed && !controller.inputMirror.visible, @"Selecting Codex /compact command must trigger auto-confirmed native execution");
-                controller.inputMirror.overrideSlashCommandsForTesting = nil;
-                controller.inputMirror.overrideSkillsForTesting = nil;
-                controller.inputMirror.onNativeSlashHandoff = nil;
-
-                // CJK auto-spacing before @chip, capsule chip attributes, atomic chip backspace & multi-chip sync segments
-                InputMirrorSkillItem *mockFileItem = [[InputMirrorSkillItem alloc] init];
-                mockFileItem.name = @"Sources/InputMirror.m";
-                mockFileItem.displayTitle = @"InputMirror.m";
-                mockFileItem.displayDetail = @"Sources/";
-                mockFileItem.insertPrefix = @"@";
-                mockFileItem.sourceLabel = @"文件";
-                mockFileItem.categoryKey = @"files";
-                mockFileItem.itemKind = InputMirrorItemKindFile;
-                controller.inputMirror.overrideMentionsForTesting = @[mockFileItem];
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"请检查@Input" selection:NSMakeRange(9, 0) appName:@"Codex" appIcon:nil];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                [controller.inputMirror.textView keyDown:tabKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"请检查 @Sources/InputMirror.m "], @"Tab on CJK-adjacent @Input must auto-insert a space before @Sources/InputMirror.m chip");
-                NSColor *chipAttr = [controller.inputMirror.textView.textStorage attribute:InputMirrorChipColorAttributeName atIndex:5 effectiveRange:NULL];
-                NSCAssert(chipAttr != nil, @"Confirmed @ mention must carry capsule chip border styling");
-
-                // Verify structured sync segments with both $skill and @file chips
-                NSSet<NSString *> *testChipTokens = [NSSet setWithArray:@[@"$prod-rd", @"@Sources/InputMirror.m"]];
-                NSArray<InputMirrorSyncSegment *> *segs = InputMirrorBuildSyncSegments(@"请用 $prod-rd 检查 @Sources/InputMirror.m 的逻辑", testChipTokens);
-                NSCAssert(segs.count == 5 && !segs[0].isNativeChip && [segs[0].text isEqualToString:@"请用 "] &&
-                          segs[1].isNativeChip && segs[1].triggerChar == '$' && [segs[1].text isEqualToString:@"prod-rd"] && segs[1].consumesTrailingSpace &&
-                          !segs[2].isNativeChip && [segs[2].text isEqualToString:@"检查 "] &&
-                          segs[3].isNativeChip && segs[3].triggerChar == '@' && [segs[3].text isEqualToString:@"Sources/InputMirror.m"] && segs[3].consumesTrailingSpace &&
-                          !segs[4].isNativeChip && [segs[4].text isEqualToString:@"的逻辑"],
-                          @"Sync segment builder must split plain text and native @/$ chips while consuming auto-inserted trailing space");
-
-                // Atomic single-Backspace deletion of confirmed @Sources/InputMirror.m chip
-                [controller.inputMirror.textView keyDown:deleteKey];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"请检查 "], @"Single Backspace after confirmed @chip must atomically delete the entire chip");
-                controller.inputMirror.overrideMentionsForTesting = nil;
-
-                // 7e. Draft protection across Space switch, focus loss, multi-app switching & false likelySent prevention
-                controller.inputMirror.onSyncBack = nil;
-                BOOL sent0 = [controller.inputMirror reconcileExternalFocusText:@""
-                                                                      selection:NSMakeRange(0, 0)
-                                                                       bundleID:@"com.openai.codex"
-                                                                        appName:@"Codex"
-                                                                            pid:41001
-                                                                        appIcon:nil
-                                                                     sameTarget:NO];
-                NSCAssert(!sent0, @"Initial empty focus must not be treated as sent");
-                [controller.inputMirror.panel orderFrontRegardless];
-                [controller.inputMirror.textView setString:@"这是一段很长的输入内容，切桌面绝对不能丢"];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(8, 0)];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert(controller.inputMirror.hasUnsyncedEdits, @"Typing in mirror must mark unsynced edits");
-                NSCAssert([[controller.inputMirror savedDraftTextForBundleID:@"com.openai.codex" appName:@"Codex" pid:41001] isEqualToString:@"这是一段很长的输入内容，切桌面绝对不能丢"], @"Typing in mirror must immediately persist draft for target app");
-
-                // Losing key focus (e.g. clicking outside) must NOT wipe text or falsely trigger likelySent on empty AX read
-                [controller.inputMirror windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:controller.inputMirror.panel]];
-                BOOL sentAfterResign = [controller.inputMirror reconcileExternalFocusText:@""
-                                                                              selection:NSMakeRange(0, 0)
-                                                                               bundleID:@"com.openai.codex"
-                                                                                appName:@"Codex"
-                                                                                    pid:41001
-                                                                                appIcon:nil
-                                                                             sameTarget:YES];
-                NSCAssert(!sentAfterResign, @"Empty AX read while unsynced draft exists must NEVER trigger likelySent");
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"这是一段很长的输入内容，切桌面绝对不能丢"], @"Resign + empty AX poll must preserve typed text");
-
-                // Desktop / Space switch hides panel cleanly but preserves draft; returning to AI app restores exact text & cursor
-                [controller.inputMirror handleActiveSpaceChange];
-                NSCAssert(!controller.inputMirror.visible, @"Space switch must hide floating mirror cleanly");
-                NSCAssert([[controller.inputMirror savedDraftTextForBundleID:@"com.openai.codex" appName:@"Codex" pid:41001] isEqualToString:@"这是一段很长的输入内容，切桌面绝对不能丢"], @"Space switch must preserve unsynced draft");
-                BOOL sentAfterSpace = [controller.inputMirror reconcileExternalFocusText:@""
-                                                                             selection:NSMakeRange(0, 0)
-                                                                              bundleID:@"com.openai.codex"
-                                                                               appName:@"Codex"
-                                                                                   pid:41001
-                                                                               appIcon:nil
-                                                                            sameTarget:NO];
-                NSCAssert(!sentAfterSpace && [controller.inputMirror.textView.string isEqualToString:@"这是一段很长的输入内容，切桌面绝对不能丢"] && controller.inputMirror.textView.selectedRange.location == 8 && controller.inputMirror.hasUnsyncedEdits, @"Returning after Space switch must restore exact draft, cursor position, and pending sync flag");
-
-                // Multi-app isolation: switching to Antigravity keeps Codex draft intact and maintains Antigravity's own draft
-                [controller.inputMirror reconcileExternalFocusText:@""
-                                                         selection:NSMakeRange(0, 0)
-                                                          bundleID:@"com.google.antigravity"
-                                                           appName:@"Antigravity"
-                                                               pid:41002
-                                                           appIcon:nil
-                                                        sameTarget:NO];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@""], @"Switching to a different AI app without a draft must start clean");
-                [controller.inputMirror.textView setString:@"Antigravity 独立草稿"];
-                [controller.inputMirror.textView setSelectedRange:NSMakeRange(16, 0)];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                // Switch back to Codex -> Codex draft restored
-                [controller.inputMirror reconcileExternalFocusText:@""
-                                                         selection:NSMakeRange(0, 0)
-                                                          bundleID:@"com.openai.codex"
-                                                           appName:@"Codex"
-                                                               pid:41001
-                                                           appIcon:nil
-                                                        sameTarget:NO];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"这是一段很长的输入内容，切桌面绝对不能丢"], @"Switching back to Codex must restore Codex draft");
-                // Switch back to Antigravity -> Antigravity draft restored
-                [controller.inputMirror reconcileExternalFocusText:@""
-                                                         selection:NSMakeRange(0, 0)
-                                                          bundleID:@"com.google.antigravity"
-                                                           appName:@"Antigravity"
-                                                               pid:41002
-                                                           appIcon:nil
-                                                        sameTarget:NO];
-                NSCAssert([controller.inputMirror.textView.string isEqualToString:@"Antigravity 独立草稿"], @"Switching back to Antigravity must restore Antigravity draft");
-
-                // Deliberately deleting all text clears the draft (must not resurrect deleted text)
-                [controller.inputMirror.textView setString:@""];
-                [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
-                NSCAssert([controller.inputMirror savedDraftTextForBundleID:@"com.google.antigravity" appName:@"Antigravity" pid:41002] == nil, @"Clearing all text in mirror must clear saved draft");
-
-                // Sending via Enter clears Codex draft
-                [controller.inputMirror reconcileExternalFocusText:@""
-                                                         selection:NSMakeRange(0, 0)
-                                                          bundleID:@"com.openai.codex"
-                                                           appName:@"Codex"
-                                                               pid:41001
-                                                           appIcon:nil
-                                                        sameTarget:NO];
-                __block NSString *draftSentText = nil;
-                controller.inputMirror.onSyncBack = ^(NSString *text, BOOL shouldSend) {
-                    if (shouldSend) draftSentText = text;
-                };
-                [controller.inputMirror syncAndSend];
-                NSCAssert([draftSentText isEqualToString:@"这是一段很长的输入内容，切桌面绝对不能丢"], @"Enter after draft restore must send the full restored draft");
-                NSCAssert([controller.inputMirror savedDraftTextForBundleID:@"com.openai.codex" appName:@"Codex" pid:41001] == nil, @"Sending must clear saved draft");
-                controller.inputMirror.onSyncBack = nil;
-
-                // 7f. Attachment upload, screenshot paste, deduplication, Space/app draft preservation & sync flush
-                NSString *tmpAttDoc = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"mirror-att-doc-%d.pdf", getpid()]];
-                [@"PDF-MOCK-DATA" writeToFile:tmpAttDoc atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                NSImage *mockShot = [NSImage imageWithSize:NSMakeSize(48, 48) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-                    [[NSColor colorWithSRGBRed:0.2 green:0.6 blue:0.95 alpha:1.0] setFill];
-                    NSRectFill(rect);
-                    return YES;
-                }];
-                [controller.inputMirror reconcileExternalFocusText:@"" selection:NSMakeRange(0, 0) bundleID:@"com.openai.codex" appName:@"Codex" pid:43001 appIcon:nil sameTarget:NO];
-                [controller.inputMirror showPreviewSample];
-                [controller.inputMirror updateMirroredText:@"请分析附件" selection:NSMakeRange(5, 0) appName:@"Codex" appIcon:nil];
-                CGFloat baseMirrorH = NSHeight(controller.inputMirror.panel.frame);
-                NSCAssert([controller.inputMirror addAttachmentFromFileURL:[NSURL fileURLWithPath:tmpAttDoc]], @"Must attach local PDF file");
-                NSCAssert([controller.inputMirror addAttachmentFromFileURL:[NSURL fileURLWithPath:tmpAttDoc]] && controller.inputMirror.pendingAttachments.count == 1, @"Duplicate file path must be deduplicated");
-                NSCAssert([controller.inputMirror addAttachmentFromImage:mockShot suggestedName:@"截图1.png"] && controller.inputMirror.pendingAttachments.count == 2, @"Must attach clipboard screenshot PNG");
-                NSCAssert(controller.inputMirror.pendingAttachments[1].isImage && controller.inputMirror.pendingAttachments[1].thumbnail != nil, @"Image attachment must generate a preview thumbnail");
-                NSCAssert(NSHeight(controller.inputMirror.panel.frame) >= baseMirrorH + 40.0, @"Adding attachments must expand InputMirror height to show thumbnail strip");
-
-                // Removing first attachment leaves 1; Space switch preserves staged attachment per app
-                [controller.inputMirror removeAttachmentAtIndex:0];
-                NSCAssert(controller.inputMirror.pendingAttachments.count == 1 && [controller.inputMirror.pendingAttachments.firstObject.displayName isEqualToString:@"截图1.png"], @"Removing attachment 0 must keep remaining screenshot");
-                [controller.inputMirror reconcileExternalFocusText:@"请分析附件" selection:NSMakeRange(5, 0) bundleID:@"com.openai.codex" appName:@"Codex" pid:43001 appIcon:nil sameTarget:YES];
-                [controller.inputMirror addAttachmentFromImage:mockShot suggestedName:@"截图1.png"];
-                NSCAssert(controller.inputMirror.pendingAttachments.count == 1, @"Active session must hold 1 screenshot attachment");
-                [controller.inputMirror handleActiveSpaceChange];
-                [controller.inputMirror reconcileExternalFocusText:@"" selection:NSMakeRange(0, 0) bundleID:@"com.openai.codex" appName:@"Codex" pid:43001 appIcon:nil sameTarget:NO];
-                NSCAssert(controller.inputMirror.pendingAttachments.count == 1, @"Space switch must preserve pending attachments in draft");
-
-                __block NSString *attSentText = nil;
-                __block NSArray<InputMirrorAttachment *> *attSentItems = nil;
-                controller.inputMirror.onSyncBack = ^(NSString *text, BOOL shouldSend) {
-                    if (shouldSend) attSentText = text;
-                };
-                controller.inputMirror.onSyncAttachmentsBack = ^(NSArray<InputMirrorAttachment *> *attachments, BOOL shouldSend) {
-                    if (shouldSend) attSentItems = attachments;
-                };
-                [controller.inputMirror syncAndSend];
-                NSCAssert([attSentText isEqualToString:@"请分析附件"] && attSentItems.count == 1 && [attSentItems.firstObject.displayName isEqualToString:@"截图1.png"] && controller.inputMirror.pendingAttachments.count == 0,
-                          @"syncAndSend must deliver both text and staged attachments and clear pending list");
-                for (InputMirrorAttachment *att in attSentItems) {
-                    if (att.isTemporaryFile && att.fileURL) [NSFileManager.defaultManager removeItemAtURL:att.fileURL error:nil];
-                }
-                [NSFileManager.defaultManager removeItemAtPath:tmpAttDoc error:nil];
-                controller.inputMirror.onSyncBack = nil;
-                controller.inputMirror.onSyncAttachmentsBack = nil;
-
-                // 8. Auto-collapse (single-screen mode): default OFF, hover expand, 10s idle collapse, task change expand
-                NSCAssert(![controller isAutoCollapseEnabled], @"Auto-collapse must be disabled by default");
-                NSCAssert(controller.celebration.autoCollapseCheckbox != nil && controller.celebration.autoCollapseCheckbox.state == NSControlStateValueOff, @"Auto-collapse checkbox must be present and unchecked by default");
-                controller.autoCollapseDelay = 0.08;
-                controller.hoverExitCollapseDelay = 0.05;
-                controller.collapsed = NO;
-                controller.celebration.autoCollapseCheckbox.state = NSControlStateValueOn;
-                [controller.celebration changeSetting:controller.celebration.autoCollapseCheckbox];
-                NSCAssert([controller isAutoCollapseEnabled] && controller.collapsed, @"Enabling auto-collapse must collapse the panel by default");
-                CelebrationController *autoCollapseReloaded = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert([autoCollapseReloaded.settings[@"autoCollapsePanel"] boolValue], @"Auto-collapse setting must persist");
-
-                // Hover enter expands, hover exit shrinks after idle delay
-                [controller panelPointerDidEnter];
-                NSCAssert(!controller.collapsed && controller.pointerInsidePanel, @"Pointer enter must expand the list");
-                [controller panelPointerDidExit];
-                NSCAssert(!controller.collapsed && !controller.pointerInsidePanel, @"Pointer exit must keep list open during idle grace period");
-                NSDate *collapseDeadline1 = [NSDate dateWithTimeIntervalSinceNow:0.5];
-                while (!controller.collapsed && collapseDeadline1.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-                NSCAssert(controller.collapsed, @"Panel must automatically collapse after idle timeout");
-
-                // Task status change expands and collapses again after idle timeout
-                NSString *snapPath = [DataDirectory() stringByAppendingPathComponent:@"snapshot.json"];
-                NSDictionary *snap1 = @{@"tasks":@[@{@"id":@"t1",@"turn":@"1",@"status":@"running",@"title":@"Task 1"}],@"history":@[]};
-                [[NSJSONSerialization dataWithJSONObject:snap1 options:0 error:NULL] writeToFile:snapPath atomically:YES];
-                controller.signature = nil;
-                controller.preview = NO; [controller refresh]; controller.preview = YES;
-                NSCAssert(controller.collapsed, @"Initial snapshot in auto-collapse mode must remain collapsed");
-                NSDictionary *snap2 = @{@"tasks":@[@{@"id":@"t1",@"turn":@"1",@"status":@"waiting",@"title":@"Task 1"}],@"history":@[]};
-                [[NSJSONSerialization dataWithJSONObject:snap2 options:0 error:NULL] writeToFile:snapPath atomically:YES];
-                controller.preview = NO; [controller refresh]; controller.preview = YES;
-                NSCAssert(!controller.collapsed, @"Task status change must automatically expand the list");
-                NSDate *collapseDeadline2 = [NSDate dateWithTimeIntervalSinceNow:0.5];
-                while (!controller.collapsed && collapseDeadline2.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-                NSCAssert(controller.collapsed, @"Panel must automatically collapse again after task-change idle timeout");
-
-                // Cleanup test defaults
-                [NSUserDefaults.standardUserDefaults removeObjectForKey:@"InputMirrorUITestFrame"];
-                [NSUserDefaults.standardUserDefaults removeObjectForKey:@"InputMirrorUITestScreenID"];
-                [controller.inputMirror stop];
-                [controller.celebration.settingsWindow orderOut:nil];
-                [controller.panel orderOut:nil];
-                puts("Input mirror UI passed: default OFF, secure exclusion, settings toggle persistence, rich list formatting, direct delete/newline/cursor, cross-screen position memory and auto-close on send");
-                return 0;
-            }
-            if ([args containsObject:@"--ui-test"]) {
-                NSCAssert([controller.celebration.settings[@"enabled"] boolValue] && [controller.celebration.settings[@"style"] integerValue] == CelebrationRandomStyle, @"New installs must enable random effects by default");
-                NSCAssert([controller.celebration.settings[@"theme"] integerValue] == PanelThemeDark &&
-                    PanelIsDark(controller.panel.effectiveAppearance), @"New installs must use dark appearance");
-                NSInteger styleCount = (NSInteger)CelebrationStyleTitles().count;
-                NSCAssert(styleCount == 10, @"Offer five new interactions alongside the original effects");
-                NSString *legacyDirectory = [DataDirectory() stringByAppendingPathComponent:@"legacy-settings"];
-                [NSFileManager.defaultManager createDirectoryAtPath:legacyDirectory withIntermediateDirectories:YES attributes:nil error:NULL];
-                NSDictionary *legacySettings = @{@"style":@5,@"duration":@4,@"opacity":@0.9,@"showStatusItem":@NO};
-                NSString *legacyPath = [legacyDirectory stringByAppendingPathComponent:@"settings.json"];
-                [[NSJSONSerialization dataWithJSONObject:legacySettings options:0 error:NULL] writeToFile:legacyPath atomically:YES];
-                CelebrationController *migrated = [[CelebrationController alloc] initWithDirectory:legacyDirectory];
-                NSCAssert([migrated.settings[@"style"] integerValue] == CelebrationRandomStyle && ![migrated.settings[@"showStatusItem"] boolValue], @"Unsupported effects use random playback and preserve visibility settings");
-                for (NSNumber *oldStyle in @[@0,@2]) {
-                    NSDictionary *versionTwo = @{@"style":oldStyle,@"styleVersion":@2};
-                    [[NSJSONSerialization dataWithJSONObject:versionTwo options:0 error:NULL] writeToFile:legacyPath atomically:YES];
-                    migrated = [[CelebrationController alloc] initWithDirectory:legacyDirectory];
-                    NSInteger expected = oldStyle.integerValue == 0 ? CelebrationRandomStyle : oldStyle.integerValue;
-                    NSCAssert([migrated.settings[@"style"] integerValue] == expected, @"Migrate the old default while retaining explicitly selected non-default styles");
-                }
-                NSRect smallDisplay = NSMakeRect(-700,-150,510,320);
-                NSCAssert(NSContainsRect(smallDisplay, CelebrationOverlayFrame(smallDisplay)), @"Keep the raised overlay inside small displays with an offset origin");
-                NSArray<NSString *> *messages = CelebrationMessages();
-                NSCAssert(messages.count == 150 && [NSSet setWithArray:messages].count == 150, @"Completion copy must contain exactly 150 unique reminders");
-                NSString *previousMessage = nil;
-                for (NSInteger i=0;i<1000;i++) {
-                    NSString *message = CelebrationRandomMessage(previousMessage);
-                    NSCAssert([messages containsObject:message] && ![message isEqual:previousMessage], @"Random reminders must be valid and avoid adjacent repeats");
-                    previousMessage = message;
-                }
-                for (NSInteger style=0;style<styleCount;style++) {
-                    CelebrationTestView *scene = [[CelebrationTestView alloc] initWithFrame:NSMakeRect(0,0,600,460)];
-                    scene.duration = 4; scene.stillFrame = YES; scene.style = style;
-                    scene.intensity = 0.8; scene.message = messages[73];
-                    NSBitmapImageRep *card = RenderCelebration(scene);
-                    NSColor *surface = [[card colorAtX:100 y:100] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
-                    NSCAssert(fabs(surface.alphaComponent-0.9) < 0.02 && surface.redComponent < 0.3 && surface.blueComponent < 0.35 && [card colorAtX:0 y:0].alphaComponent < 0.01, @"Game scenes must use a 90 percent background with clear rounded corners");
-                    for (NSValue *corner in @[[NSValue valueWithPoint:NSMakePoint(2,2)],[NSValue valueWithPoint:NSMakePoint(597,2)],[NSValue valueWithPoint:NSMakePoint(2,457)],[NSValue valueWithPoint:NSMakePoint(597,457)]]) {
-                        NSPoint point = corner.pointValue;
-                        NSCAssert([card colorAtX:point.x y:point.y].alphaComponent < 0.01, @"All four rendered corners must be transparent");
-                    }
-                    NSCAssert([card colorAtX:0 y:230].alphaComponent > 0.88 && [card colorAtX:300 y:0].alphaComponent > 0.88, @"Rounded clipping must retain the straight edge midpoints");
-                    if (style >= 5) {
-                        NSData *idle = [card representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                        scene.testPointer = [NSValue valueWithPoint:NSMakePoint(154,238)];
-                        NSData *hover = [RenderCelebration(scene) representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                        NSCAssert(![idle isEqual:hover], @"Each new effect must react to the pointer");
-                        scene.reducedMotion = YES;
-                        NSData *staticHover = [RenderCelebration(scene) representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                        scene.testPointer = nil;
-                        NSData *staticIdle = [RenderCelebration(scene) representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                        NSCAssert([staticHover isEqual:staticIdle], @"Reduced motion must suppress pointer-driven motion");
-                    }
-                }
-                puts("Ten scenes passed drawing checks. Five new scenes respond to the pointer and respect reduced motion.");
-                NSCAssert(controller.tasks.count == 3, @"All three states must be visible");
-                CGFloat initialHeight = controller.panel.frame.size.height;
-                NSScrollView *scroll = nil;
-                for (NSView *view in controller.panel.contentView.subviews) if ([view isKindOfClass:NSScrollView.class]) scroll = (NSScrollView *)view;
-                NSView *row = scroll.documentView.subviews.firstObject;
-                TaskButton *button = nil;
-                for (NSView *view in row.subviews) if ([view isKindOfClass:TaskButton.class]) button = (TaskButton *)view;
-                NSCAssert(button && row.subviews.count == 2, @"Each row has only a status dot and clickable title");
-                NSView *dot = row.subviews.firstObject;
-                NSCAssert(fabs(NSMidY(dot.frame)-NSMidY(button.frame)) < 0.1, @"Dot and title must share a vertical center");
-                for (NSView *taskRow in scroll.documentView.subviews) {
-                    for (NSView *view in taskRow.subviews) {
-                        if ([view isKindOfClass:TaskButton.class] && [((TaskButton *)view).threadID isEqual:@"preview-running"]) button = (TaskButton *)view;
-                    }
-                }
-                [button performClick:nil];
-                NSCAssert(controller.tasks.count == 3 && !controller.removingTasks.count, @"Running tasks must remain after navigation");
-                NSCAssert(!ReadJSON(@"dismissed.json")[@"preview-running"], @"Running navigation must not persist a dismissal");
-                NSCAssert(controller.panel.frame.size.height == initialHeight, @"Running navigation must preserve panel height");
-                NSUInteger expectedCount = 3;
-                for (NSString *threadID in @[@"preview-input", @"preview-done"]) {
-                    for (NSView *view in controller.panel.contentView.subviews) if ([view isKindOfClass:NSScrollView.class]) scroll = (NSScrollView *)view;
-                    button = nil;
-                    for (NSView *taskRow in scroll.documentView.subviews) {
-                        for (NSView *view in taskRow.subviews) {
-                            if ([view isKindOfClass:TaskButton.class] && [((TaskButton *)view).threadID isEqual:threadID]) button = (TaskButton *)view;
-                        }
-                    }
-                    NSCAssert(button, @"Task must be available for navigation");
-                    [button performClick:nil];
-                    NSCAssert([controller.removingTasks containsObject:threadID], @"Waiting and completed navigation must start disappearance animation");
-                    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
-                    while (controller.removingTasks.count && deadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-                    expectedCount--;
-                    NSCAssert(controller.tasks.count == expectedCount, @"Waiting and completed navigation must remove the clicked row");
-                }
-                NSCAssert(controller.panel.frame.size.height < initialHeight, @"Panel must shrink after removal");
-                NSCAssert([ReadJSON(@"dismissed.json")[@"preview-input"] isEqual:@"one"], @"Waiting dismissal must persist");
-                NSCAssert([ReadJSON(@"dismissed.json")[@"preview-done"] isEqual:@"three:completed"], @"Completed dismissal must persist");
-                controller.tasks = @[]; [controller rebuild];
-                NSCAssert(!controller.collapsed, @"An explicitly expanded empty panel must keep history reachable");
-                controller.collapsed = YES; [controller rebuild];
-                controller.tasks = @[@{@"id":@"new", @"status":@"running", @"title":@"新任务"}];
-                [controller toggleCollapsed:nil];
-                NSCAssert(!controller.collapsed, @"Tasks can expand");
-                [controller toggleCollapsed:nil];
-                NSCAssert(controller.panel.frame.size.height == 40, @"Collapsed height");
-                NSDictionary *incoming = @{@"tasks":@[@{@"id":@"fresh",@"turn":@"next",@"status":@"running",@"title":@"新任务"}]};
-                NSData *snapshot = [NSJSONSerialization dataWithJSONObject:incoming options:0 error:NULL];
-                [snapshot writeToFile:[DataDirectory() stringByAppendingPathComponent:@"snapshot.json"] atomically:YES];
-                controller.dismissed[@"fresh"] = @"next";
-                controller.preview = NO;
-                [controller refresh];
-                NSCAssert(!controller.collapsed && controller.tasks.count == 1, @"New activity must automatically expand");
-                controller.preview = YES;
-                NSDictionary *completed = @{@"tasks":@[@{@"id":@"fresh",@"turn":@"next",@"status":@"completed",@"title":@"新任务"}]};
-                [[NSJSONSerialization dataWithJSONObject:completed options:0 error:NULL] writeToFile:[DataDirectory() stringByAppendingPathComponent:@"snapshot.json"] atomically:YES];
-                controller.celebration.settings[@"enabled"] = @YES;
-                controller.celebration.settings[@"duration"] = @1;
-                NSWindow *previousKey = NSApp.keyWindow;
-                controller.preview = NO; [controller refresh]; controller.preview = YES;
-                NSCAssert(controller.celebration.overlays.count == 1, @"Completion transition must launch celebration");
-                NSPanel *overlay = controller.celebration.overlays.firstObject;
-                NSCAssert(fabs(overlay.alphaValue-1) < 0.001, @"Completion window must be fully opaque");
-                NSCAssert(overlay.ignoresMouseEvents && !overlay.opaque, @"Artwork must be transparent and click-through");
-                NSRect displayFrame = (controller.panel.screen ?: NSScreen.mainScreen).visibleFrame;
-                CGFloat targetY = NSMaxY(displayFrame) - NSHeight(displayFrame) / 3;
-                NSCAssert(fabs(NSMidX(overlay.frame)-NSMidX(displayFrame)) < 1 && fabs(NSMidY(overlay.frame)-targetY) < 1, @"Celebration must sit one third down the visible display");
-                NSCAssert(overlay.frame.size.width <= 440 && overlay.frame.size.height <= 340, @"Completion must use a compact panel");
-                CelebrationView *artwork = (CelebrationView *)overlay.contentView.subviews.lastObject;
-                NSCAssert([overlay.contentView isKindOfClass:NSVisualEffectView.class] && ((NSVisualEffectView *)overlay.contentView).blendingMode == NSVisualEffectBlendingModeBehindWindow, @"Live completion must use the system frosted background");
-                NSVisualEffectView *glass = (NSVisualEffectView *)overlay.contentView;
-                NSCAssert(glass.maskImage && glass.layer.cornerRadius >= 25 && artwork.layer.cornerRadius == CelebrationArtworkCornerRadius, @"Backdrop and artwork must share prominent scaled rounded corners");
-                NSCAssert(artwork.frame.size.width <= 600 && artwork.frame.size.height <= 460, @"Main artwork must stay compact");
-                NSCAssert(artwork.alphaValue == 1, @"Artwork must remain fully opaque");
-                NSCAssert([CelebrationMessages() containsObject:artwork.message], @"Completion must draw a random reminder");
-                NSString *completionMessage = artwork.message;
-                NSInteger firstStyle = artwork.style;
-                NSCAssert(firstStyle >= 0 && firstStyle < styleCount, @"A random celebration must resolve to a playable effect");
-                NSCAssert(NSApp.keyWindow == previousKey, @"Celebration must preserve keyboard focus");
-                controller.preview = NO; [controller refresh]; controller.preview = YES;
-                NSCAssert(controller.celebration.overlays.firstObject == overlay, @"Duplicate refresh must not restart celebration");
-                NSCAssert([artwork.message isEqual:completionMessage] && artwork.style == firstStyle, @"Redraws and duplicate events must keep the same reminder and effect");
-                NSDate *effectDeadline = [NSDate dateWithTimeIntervalSinceNow:1.3];
-                while (controller.celebration.overlays.count && effectDeadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-                NSCAssert(!controller.celebration.overlays.count && !controller.celebration.animationTimer, @"Celebration must release windows and timer at deadline");
-                [controller.celebration showOnScreen:NSScreen.mainScreen];
-                CelebrationView *nextArtwork = (CelebrationView *)controller.celebration.overlays.firstObject.contentView.subviews.lastObject;
-                NSCAssert(nextArtwork && nextArtwork.style != firstStyle, @"Consecutive random celebrations must use different effects");
-                [controller.celebration stop];
-                controller.celebration.settings[@"enabled"] = @NO;
-                [controller.celebration showOnScreen:NSScreen.mainScreen];
-                NSCAssert(!controller.celebration.overlays.count, @"Disabled celebration must stay hidden");
-                BOOL wasPanelVisible = controller.panel.visible;
-                [controller.statusItem.button performClick:nil];
-                NSCAssert(controller.celebration.settingsWindow.visible && [controller.celebration.settingsWindow.title containsString:@"主面板"], @"Menu bar click opens the main panel");
-                NSCAssert(controller.panel.visible == wasPanelVisible, @"Opening the control panel preserves the floating panel visibility");
-                NSMenu *statusMenu = [controller statusMenu];
-                NSCAssert(statusMenu.numberOfItems >= 4, @"Status menu must expose main panel, quick toggles, update check and quit");
-                NSCAssert(statusMenu.itemArray.firstObject.action == @selector(showMainPanel:) && statusMenu.itemArray.lastObject.action == @selector(quitApplication:), @"Status menu must start with main panel and end with quit");
-                NSPopUpButton *themeControl = nil;
-                for (NSView *view in controller.celebration.settingsWindow.contentView.subviews) {
-                    if ([view isKindOfClass:NSPopUpButton.class] && [(NSPopUpButton *)view action] == @selector(changeTheme:))
-                        themeControl = (NSPopUpButton *)view;
-                }
-                NSCAssert(themeControl.numberOfItems == 3 && themeControl.indexOfSelectedItem == PanelThemeDark, @"The main panel initially selects dark from all three themes");
-                [themeControl selectItemAtIndex:PanelThemeLight];
-                [themeControl sendAction:themeControl.action to:themeControl.target];
-                NSCAssert(!PanelIsDark(controller.panel.effectiveAppearance) &&
-                    !PanelIsDark(controller.celebration.settingsWindow.effectiveAppearance), @"Light applies to both windows immediately");
-                NSMenu *themeMenu = [controller.panel.contentView.menu itemWithTitle:@"界面主题"].submenu;
-                NSCAssert(themeMenu.itemArray[PanelThemeLight].state == NSControlStateValueOn, @"The floating menu tracks selection in the main panel");
-                NSMenuItem *systemTheme = themeMenu.itemArray[PanelThemeSystem];
-                [NSApp sendAction:systemTheme.action to:systemTheme.target from:systemTheme];
-                CelebrationController *themeRestored = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert(NSApp.appearance == nil && themeControl.indexOfSelectedItem == PanelThemeSystem &&
-                    [themeRestored.settings[@"theme"] integerValue] == PanelThemeSystem, @"System theme follows macOS and persists from the floating menu");
-                [themeControl selectItemAtIndex:PanelThemeDark];
-                [themeControl sendAction:themeControl.action to:themeControl.target];
-                NSButton *statusControl = nil;
-                NSButton *historyButton = nil;
-                NSButton *integrationsButton = nil;
-                NSButton *antigravityButton = nil;
-                NSButton *quitButton = nil;
-                for (NSView *view in controller.celebration.settingsWindow.contentView.subviews) {
-                    if ([view isKindOfClass:NSButton.class] && view.tag == 6) statusControl = (NSButton *)view;
-                    if (![view isKindOfClass:NSButton.class]) continue;
-                    NSButton *button = (NSButton *)view;
-                    if (button.action == @selector(showHistory:)) historyButton = button;
-                    if (button.action == @selector(showIntegrations:)) integrationsButton = button;
-                    if (button.action == @selector(requestAntigravityAccess:)) antigravityButton = button;
-                    if (button.action == @selector(quitApplication:)) quitButton = button;
-                }
-                NSCAssert(controller.floatingVisibilityButton && historyButton && integrationsButton && quitButton, @"The main panel must expose the functionality directly");
-                NSCAssert([antigravityButton.title hasPrefix:@"辅助功能"] && antigravityButton.enabled &&
-                          NSContainsRect(antigravityButton.superview.bounds,antigravityButton.frame),
-                          @"The main panel must show the unified accessibility authorization button with live status");
-                [historyButton performClick:nil];
-                NSCAssert(controller.panel.visible && controller.showingHistory && !controller.collapsed, @"History opens an expanded visible list");
-                [controller.floatingVisibilityButton performClick:nil];
-                NSCAssert(!controller.panel.visible, @"The main panel can hide the floating task list");
-                [controller.floatingVisibilityButton performClick:nil];
-                NSCAssert(controller.panel.visible, @"The main panel can restore the floating task list");
-                [integrationsButton performClick:nil];
-                NSCAssert(controller.integrationsWindow.visible, @"Compatibility is accessible from the main panel");
-                BOOL hasAntigravityAccess = NO;
-                for (NSView *view in controller.integrationsWindow.contentView.subviews) {
-                    if ([view isKindOfClass:NSButton.class] && [(NSButton *)view action] == @selector(requestAntigravityAccess:)) hasAntigravityAccess = YES;
-                }
-                NSCAssert(hasAntigravityAccess, @"Compatibility must offer the same Antigravity authorization action");
-                [controller.integrationsWindow orderOut:nil];
-                NSCAssert(statusControl && controller.statusItem, @"Status item must be enabled by default and configurable");
-                statusControl.state = NSControlStateValueOff;
-                [controller.celebration changeSetting:statusControl];
-                NSCAssert(!controller.statusItem, @"Disabling status entry must remove it immediately");
-                NSCAssert(!controller.floatingVisibilityButton.enabled && controller.panel.visible, @"Keep a route to the main panel when the menu icon is hidden");
-                CelebrationController *hiddenStatus = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert(![hiddenStatus.settings[@"showStatusItem"] boolValue], @"Hidden status setting must survive restart");
-                [controller rebuild];
-                NSCAssert(!controller.statusItem, @"Task refresh must respect hidden status entry");
-                NSMenuItem *fallbackSettings = controller.panel.contentView.menu.itemArray.firstObject;
-                NSCAssert(controller.panel.contentView.menu.numberOfItems >= 6 && fallbackSettings.target == controller && fallbackSettings.action == @selector(showMainPanel:), @"Floating panel background provides main panel, theme selector, quick toggles and quit");
-                NSCAssert(UpdaterCompareVersions(@"0.4.0", @"0.3.8") == NSOrderedDescending && UpdaterCompareVersions(@"0.3.8", @"0.3.8") == NSOrderedSame, @"Updater semantic version comparison must work");
-                statusControl.state = NSControlStateValueOn;
-                [controller.celebration changeSetting:statusControl];
-                NSCAssert(controller.statusItem && controller.statusItem.button.target == controller, @"Enabling status entry must restore working controls");
-                NSStatusItem *restoredItem = controller.statusItem;
-                [controller updateStatusItemVisibility];
-                NSCAssert(controller.statusItem == restoredItem, @"Repeated updates must reuse the status entry");
-                CelebrationController *visibleStatus = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert([visibleStatus.settings[@"showStatusItem"] boolValue], @"Visible status setting must persist");
-                puts("Status item passed default visibility, immediate toggling, persistence, refresh and floating-panel settings access");
-                NSCAssert(!controller.celebration.settings[@"opacity"], @"Legacy opacity must be ignored");
-                NSSlider *durationControl = nil;
-                for (NSView *view in controller.celebration.settingsWindow.contentView.subviews) if ([view isKindOfClass:NSSlider.class] && view.tag == 2) durationControl = (NSSlider *)view;
-                durationControl.doubleValue = 4;
-                [controller.celebration changeSetting:durationControl];
-                CelebrationView *durationPreview = controller.celebration.previewView;
-                NSCAssert(durationControl.maxValue == 4 && fabs(durationPreview.duration-3.90) < 0.001, @"Duration control and automatic preview must support four seconds");
-                CelebrationController *restored = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert([restored.settings[@"duration"] doubleValue] == 4 && ![restored.settings[@"enabled"] boolValue], @"Settings must persist and restore");
-                NSCAssert([restored.settings[@"style"] integerValue] == CelebrationRandomStyle, @"Random selection must persist");
-                NSPopUpButton *styleControl = nil;
-                for (NSView *view in controller.celebration.settingsWindow.contentView.subviews)
-                    if ([view isKindOfClass:NSPopUpButton.class] && view.tag == 5) styleControl = (NSPopUpButton *)view;
-                NSCAssert(styleControl.numberOfItems == styleCount + 1 && [styleControl.titleOfSelectedItem isEqual:@"随机"], @"Settings must default to random and list each fixed effect");
-                controller.celebration.settings[@"duration"] = @1;
-                for (NSInteger style=0;style<styleCount;style++) {
-                    NSString *previousMessage = controller.celebration.previewView.message;
-                    NSWindow *keyBeforeEffect = NSApp.keyWindow;
-                    [styleControl selectItemAtIndex:style + 1];
-                    [controller.celebration changeSetting:styleControl];
-                    CelebrationController *selection = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                    NSCAssert([selection.settings[@"style"] integerValue] == style, @"Every effect must survive settings reload");
-                    CelebrationView *preview = controller.celebration.previewView;
-                    NSCAssert(!controller.celebration.overlays.count && controller.celebration.previewTimer && preview.style == style, @"Settings must preview inline without opening desktop overlays");
-                    NSCAssert(![preview.message isEqual:previousMessage] && ![selection.settings[@"enabled"] boolValue], @"Preview must draw fresh copy and preserve the completion switch");
-                    NSCAssert(NSApp.keyWindow == keyBeforeEffect, @"Settings preview must preserve focus");
-                    NSCAssert(preview.layer.cornerRadius == CelebrationArtworkCornerRadius && ((NSVisualEffectView *)preview.superview).maskImage, @"Inline preview must use the same rounded mask as live playback");
-                    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:1.2];
-                    while (controller.celebration.previewTimer && deadline.timeIntervalSinceNow > 0)
-                        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
-                    NSCAssert(!controller.celebration.previewTimer && preview.stillFrame, @"Inline preview must stop its timer and retain a visible final frame");
-                }
-                controller.celebration.settings[@"enabled"] = @YES;
-                [controller.celebration showOnScreen:NSScreen.mainScreen];
-                CelebrationView *fixedArtwork = (CelebrationView *)controller.celebration.overlays.firstObject.contentView.subviews.lastObject;
-                NSCAssert(fixedArtwork && fixedArtwork.style == styleCount - 1, @"A fixed choice must be used for live playback");
-                [styleControl selectItemAtIndex:0];
-                [controller.celebration changeSetting:styleControl];
-                NSInteger previewStyle = controller.celebration.previewView.style;
-                [controller.celebration preview:nil];
-                NSCAssert(controller.celebration.previewView.style != previewStyle, @"Replaying a random preview must draw a different effect");
-                puts("Random and fixed effects passed selection, persistence, preview and live playback");
-                [controller.celebration.settingsWindow orderOut:nil];
-                [controller.panel orderOut:nil];
-                controller.showingHistory = NO;
-                controller.signature = nil;
-                controller.tasks = @[];
-                controller.preview = NO; [controller refresh]; controller.preview = YES;
-                NSCAssert(!controller.celebration.overlays.count, @"Restored completed tasks must not celebrate at startup");
-                controller.celebration.settings[@"enabled"] = @YES;
-                controller.celebration.settings[@"allScreens"] = @YES;
-                controller.celebration.settings[@"duration"] = @4;
-                [controller.celebration showOnScreen:NSScreen.mainScreen];
-                NSCAssert(controller.celebration.overlays.count == NSScreen.screens.count, @"All-screen setting must cover each connected screen");
-                CelebrationView *firstArtwork = (CelebrationView *)controller.celebration.overlays.firstObject.contentView.subviews.lastObject;
-                for (NSPanel *displayOverlay in controller.celebration.overlays) {
-                    CelebrationView *view = (CelebrationView *)displayOverlay.contentView.subviews.lastObject;
-                    NSCAssert([view.message isEqual:firstArtwork.message] && view.style == firstArtwork.style, @"All screens must share the same reminder and effect for one completion");
-                }
-                CFTimeInterval fullStart = CACurrentMediaTime();
-                NSDate *fullDeadline = [NSDate dateWithTimeIntervalSinceNow:4.15];
-                while (controller.celebration.overlays.count && fullDeadline.timeIntervalSinceNow > 0) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
-                NSCAssert(!controller.celebration.overlays.count && CACurrentMediaTime()-fullStart < 4, @"Maximum duration must clean up within four seconds");
-                printf("Maximum-duration playback cleaned up in %.3f seconds across %lu screen(s)\n", CACurrentMediaTime()-fullStart, (unsigned long)NSScreen.screens.count);
-                puts("Celebration passed: completion transition, compact frosted panel, upper-third placement, click-through, focus preservation, duplicate suppression, timed cleanup, disabled mode and persistent settings");
-                puts("Native UI passed: three status colors, centered dots, navigation animation, persistent removal, auto collapse and expansion");
-                [controller.panel orderOut:nil];
-                return 0;
-            }
-            NSBitmapImageRep *rep = [controller.panel.contentView bitmapImageRepForCachingDisplayInRect:controller.panel.contentView.bounds];
-            [controller.panel.contentView cacheDisplayInRect:controller.panel.contentView.bounds toBitmapImageRep:rep];
-            NSString *path = args.count > 2 ? args[2] : @"/tmp/task-panel-preview.png";
-            [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
-            [controller.panel orderOut:nil];
-            return 0;
+        NSArray *args=NSProcessInfo.processInfo.arguments;
+        BOOL preview=[args containsObject:@"--preview"];
+        if (args.count>1 && !preview && ![args[1] isEqual:@"--watch"] && ![args[1] hasPrefix:@"-psn_"]) return 0;
+        if (!preview) {
+            NSString *directory=[NSHomeDirectory() stringByAppendingPathComponent:@".codex"];
+            [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+            int lock=open([[directory stringByAppendingPathComponent:@"task-complete-popup-watch.lock"] fileSystemRepresentation],O_CREAT|O_RDWR,0600);
+            if (lock<0 || flock(lock,LOCK_EX|LOCK_NB)!=0) return 0;
         }
-        [NSApp run];
+        [NSApplication sharedApplication];
+        PanelController *controller=PanelController.new; controller.preview=preview;
+        controller.launchedInteractively=!preview && ![args containsObject:@"--watch"]; NSApp.delegate=controller;
+        if (preview) {
+            [controller applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp]];
+            controller.tasks=@[@{@"id":@"demo",@"turn":@"one",@"title":@"工头喵预览",@"status":@"running"}];
+            controller.collapsed=[args containsObject:@"--collapsed"]; [controller rebuild]; [controller.panel orderFrontRegardless];
+        }
+        [NSApp run]; return 0;
     }
-    return 0;
 }
+#endif

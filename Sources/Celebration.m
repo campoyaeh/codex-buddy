@@ -595,38 +595,16 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
 
 @implementation CelebrationController
 - (instancetype)initWithDirectory:(NSString *)directory {
+    return [self initWithSettingsStore:[[SettingsStore alloc] initWithDirectory:directory]];
+}
+- (instancetype)initWithSettingsStore:(SettingsStore *)store {
     if ((self = [super init])) {
-        MascotSetCustomAvatarDirectory(directory);
-        self.settingsPath = [directory stringByAppendingPathComponent:@"settings.json"];
-        self.settings = [@{@"enabled":@YES, @"duration":@4, @"intensity":@0.8, @"palette":@0, @"allScreens":@NO, @"style":@(CelebrationRandomStyle), @"styleVersion":@3, @"showStatusItem":@YES, @"mascotID":@"foreman", @"avatarRemoveBg":@YES, @"customAvatarName":@"我的头像", @"theme":@(PanelThemeDark), @"suppressAntigravityPermissionPrompt":@NO, @"inputMirrorEnabled":@NO, @"inputMirrorStyle":@(InputMirrorStyleGlass), @"inputMirrorExcludeIDEs":@NO, @"autoCollapsePanel":@NO, @"doNotDisturb":@NO, @"hideUninstalledSources":@NO, @"disabledProviders":@[]} mutableCopy];
-        NSData *data = [NSData dataWithContentsOfFile:self.settingsPath];
-        id saved = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
-        if ([saved isKindOfClass:NSDictionary.class]) {
-            for (NSString *key in self.settings.allKeys) if ([self.settings[key] isKindOfClass:NSNumber.class] && [saved[key] isKindOfClass:NSNumber.class]) self.settings[key] = saved[key];
-            if ([saved[@"disabledProviders"] isKindOfClass:NSArray.class]) self.settings[@"disabledProviders"] = saved[@"disabledProviders"];
-            if ([saved[@"customAvatarName"] isKindOfClass:NSString.class] && [saved[@"customAvatarName"] length]) {
-                self.settings[@"customAvatarName"] = saved[@"customAvatarName"];
-            }
-            MascotSetCustomAvatarName(self.settings[@"customAvatarName"]);
-            self.settings[@"mascotID"] = MascotDefinition(saved[@"mascotID"])[@"id"];
-        } else {
-            MascotSetCustomAvatarName(self.settings[@"customAvatarName"]);
-        }
-        double duration = [self.settings[@"duration"] doubleValue];
-        double intensity = [self.settings[@"intensity"] doubleValue];
-        self.settings[@"duration"] = @(isfinite(duration) ? MIN(4, MAX(1,duration)) : 4);
-        self.settings[@"intensity"] = @(isfinite(intensity) ? MIN(1.3,MAX(0.4,intensity)) : 0.8);
-        self.settings[@"palette"] = @([self.settings[@"palette"] integerValue] == 1 ? 1 : 0);
-        NSInteger style = [self.settings[@"style"] integerValue];
-        id savedVersion = [saved isKindOfClass:NSDictionary.class] ? saved[@"styleVersion"] : nil;
-        NSInteger version = [savedVersion isKindOfClass:NSNumber.class] ? [savedVersion integerValue] : 0;
-        // Version 2 stored its default effect even when a user only saved another setting.
-        BOOL validFixedStyle = style >= 0 && style < (NSInteger)CelebrationStyleTitles().count;
-        BOOL savedFixedStyle = validFixedStyle && (version == 3 || (version == 2 && style > 0 && style < FirstInteractiveStyle));
-        self.settings[@"style"] = @(savedFixedStyle ? style : CelebrationRandomStyle);
-        self.settings[@"styleVersion"] = @3;
-        NSInteger theme = [self.settings[@"theme"] integerValue];
-        if (theme < PanelThemeDark || theme > PanelThemeSystem) self.settings[@"theme"] = @(PanelThemeDark);
+        MascotSetCustomAvatarDirectory(store.path.stringByDeletingLastPathComponent);
+        self.settingsStore = store;
+        self.settingsPath = self.settingsStore.path;
+        self.settings = self.settingsStore.mutableSettings;
+        MascotSetCustomAvatarName(self.settings[@"customAvatarName"]);
+        self.settings[@"mascotID"] = MascotDefinition(self.settings[@"mascotID"])[@"id"];
         self.lastStyle = CelebrationRandomStyle;
         self.overlays = [NSMutableArray array];
     }
@@ -707,14 +685,16 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     [self saveChange:key];
     if ([@[@"style", @"palette", @"duration", @"intensity"] containsObject:key]) [self preview:sender];
 }
-- (void)saveChange:(NSString *)key {
+- (void)saveChange:(NSString *)key { [self saveChange:key error:NULL]; }
+- (BOOL)saveChange:(NSString *)key error:(NSError **)errorOut {
     [self stop];
     NSError *error = nil;
-    [NSFileManager.defaultManager createDirectoryAtPath:self.settingsPath.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error];
-    NSData *data = [NSJSONSerialization dataWithJSONObject:self.settings options:NSJSONWritingPrettyPrinted error:&error];
-    BOOL saved = data && [data writeToFile:self.settingsPath options:NSDataWritingAtomic error:&error];
+    BOOL saved = [self.settingsStore saveForKey:key error:&error];
     self.saveStatus.stringValue = saved ? @"设置已自动保存" : @"保存失败，请重新调整后重试";
+    if (errorOut) *errorOut=error;
     if (self.settingDidChange) self.settingDidChange(key);
+    if (!saved && self.settingSaveFailed) self.settingSaveFailed(error);
+    return saved;
 }
 - (void)syncMascotChoicesUI {
     BOOL hasCustom = MascotHasCustomAvatar();
@@ -758,7 +738,7 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     MascotSetCustomAvatarName(self.settings[@"customAvatarName"]);
     self.settings[@"mascotID"] = @"custom";
     [self syncMascotChoicesUI];
-    [self saveChange:@"mascotID"];
+    if (![self saveChange:@"mascotID" error:NULL]) return NO;
     self.saveStatus.stringValue = removeBg ? @"已导入自定义头像并自动去除背景" : @"已导入自定义头像";
     [self preview:nil];
     return YES;
@@ -787,7 +767,7 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     if (MascotHasCustomAvatar()) {
         MascotReprocessCustomAvatar(removeBg, NULL);
         [self syncMascotChoicesUI];
-        [self saveChange:@"mascotID"];
+        if (![self saveChange:@"mascotID" error:NULL]) return;
         self.saveStatus.stringValue = removeBg ? @"已为自定义头像开启自动去背景" : @"已恢复自定义头像原图裁剪";
         [self preview:sender];
     } else {
@@ -800,7 +780,7 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
         self.settings[@"mascotID"] = @"foreman";
     }
     [self syncMascotChoicesUI];
-    [self saveChange:@"mascotID"];
+    if (![self saveChange:@"mascotID" error:NULL]) return;
     self.saveStatus.stringValue = @"已移除自定义头像";
     [self preview:sender];
 }
@@ -1089,6 +1069,13 @@ static PanelSurface *SettingsRowDivider(CGFloat x, CGFloat y, CGFloat width) {
     mirrorHeading.frame = NSMakeRect(44, 274, 280, 22);
     addToTab(mirrorHeading, 1);
 
+    NSButton *mirrorClearHistory = [NSButton buttonWithTitle:@"清空历史" target:self action:@selector(triggerInputMirrorClearHistory:)];
+    mirrorClearHistory.bezelStyle = NSBezelStyleRounded;
+    mirrorClearHistory.frame = NSMakeRect(432, 270, 96, 28);
+    mirrorClearHistory.toolTip = @"立即清空镜像输入的所有本地历史与未发送草稿（默认超过 7 天自动清理）";
+    addToTab(mirrorClearHistory, 1);
+    self.inputMirrorClearHistoryButton = mirrorClearHistory;
+
     NSButton *mirrorReset = [NSButton buttonWithTitle:@"重置位置" target:self action:@selector(triggerInputMirrorReset:)];
     mirrorReset.bezelStyle = NSBezelStyleRounded;
     mirrorReset.frame = NSMakeRect(536, 270, 96, 28);
@@ -1146,7 +1133,7 @@ static PanelSurface *SettingsRowDivider(CGFloat x, CGFloat y, CGFloat width) {
     addToTab(mirrorHint, 1);
     self.inputMirrorHint = mirrorHint;
 
-    NSTextField *mirrorDesc = [NSTextField wrappingLabelWithString:@"• 仅在 Codex、Antigravity、Cursor、Claude、千问、TRAE、CodeBuddy 等 AI 应用输入框弹出，不干扰其他软件\n• 支持 📎 上传附件 / 拖拽文件 / ⌘V 粘贴截图、@ 与 / 联动、高度自适应与 Enter 发送自动收起"];
+    NSTextField *mirrorDesc = [NSTextField wrappingLabelWithString:@"• 仅在 Codex、Antigravity、Cursor、Claude、千问、TRAE、CodeBuddy 等 AI 应用输入框弹出，不干扰其他软件\n• 支持 📎 附件、@ 与 / 联动、框内右下角「历史」草稿回溯与一键复制填入（本地保留 7 天，超期自动清理）"];
     mirrorDesc.font = [NSFont systemFontOfSize:12];
     mirrorDesc.textColor = NSColor.secondaryLabelColor;
     mirrorDesc.frame = NSMakeRect(44, 68, 692, 46);
@@ -1243,5 +1230,8 @@ static PanelSurface *SettingsRowDivider(CGFloat x, CGFloat y, CGFloat width) {
 }
 - (void)triggerInputMirrorReset:(id)sender {
     if (self.resetInputMirrorPosition) self.resetInputMirrorPosition();
+}
+- (void)triggerInputMirrorClearHistory:(id)sender {
+    if (self.clearInputMirrorHistory) self.clearInputMirrorHistory();
 }
 @end

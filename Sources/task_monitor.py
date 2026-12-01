@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,38 +19,35 @@ COSPAN_JOB_RE = re.compile(
 )
 
 
-def atomic_json(path, value):
-    temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(value, ensure_ascii=False))
-    os.chmod(temporary, 0o600)
-    temporary.replace(path)
-
-
-def read_json(path, default):
-    try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError):
-        return default
+# Preserve direct importlib loading used by standalone callers and tests.
+import sys
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from state_common import json_finite, read_json, atomic_json, dismissal_key, build_snapshot_payload
 
 
 def plain(content):
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return '\n'.join(x.get('text', '') for x in content if isinstance(x, dict))
+        return '\n'.join(x.get('text', '') for x in content if isinstance(x, dict) and isinstance(x.get('text'), str))
     return ''
 
 
 def apply_record(task, record):
-    payload = record.get('payload', {})
+    if not isinstance(record, dict) or not isinstance(record.get('payload'), dict):
+        return
+    payload = record['payload']
     kind = payload.get('type')
+    if not isinstance(kind, str):
+        return
+    turn = payload.get('turn_id') if isinstance(payload.get('turn_id'), str) else ''
     if record.get('type') == 'event_msg':
         if kind == 'task_started':
-            turn = payload.get('turn_id', '')
             if task.get('turn') != turn:
                 task.update(turn=turn, status='running', detail='正在处理任务', pending={}, activity=record.get('timestamp', ''))
         elif kind in TERMINAL:
-            if payload.get('turn_id') and task.get('turn') and payload['turn_id'] != task['turn']:
+            if turn and task.get('turn') and turn != task['turn']:
                 return
             if kind == 'turn_aborted':
                 task['pending'] = {}
@@ -69,20 +67,23 @@ def apply_record(task, record):
         text = plain(payload.get('content'))
         if text:
             task['detail'] = text
-    name = payload.get('name', '').split('.')[-1]
+    name = payload.get('name')
+    name = name.rsplit('.', 1)[-1] if isinstance(name, str) else ''
+    call = payload.get('call_id') if isinstance(payload.get('call_id'), str) else ''
     if kind == 'function_call' and name in {'request_user_input', 'request_user_input_async'}:
         arguments = payload.get('arguments', '{}')
         try:
             args = json.loads(arguments) if isinstance(arguments, str) else arguments
         except ValueError:
             args = {}
-        questions = args.get('questions', [])
-        question = '\n'.join(q.get('question', q.get('title', '')) for q in questions if isinstance(q, dict))
-        task.setdefault('pending', {})[payload.get('call_id', '')] = {'async': name.endswith('_async'), 'question': question}
+        if not isinstance(args, dict) or not isinstance(args.get('questions'), list):
+            return
+        texts = (q.get('question', q.get('title')) for q in args['questions'] if isinstance(q, dict))
+        question = '\n'.join(text for text in texts if isinstance(text, str))
+        task.setdefault('pending', {})[call] = {'async': name.endswith('_async'), 'question': question}
         task['status'] = 'waiting'
         task['detail'] = question or '需要你的输入，请打开聊天处理'
     if kind == 'function_call_output':
-        call = payload.get('call_id', '')
         pending = task.get('pending', {})
         # Async tool acknowledgement is delivered before the user responds.
         if call in pending and not pending[call]['async']:
@@ -106,15 +107,19 @@ def relevant_line(line):
 
 def initial_records(path):
     """Walk backwards to the latest turn boundary, without a fixed tail limit."""
-    size = path.stat().st_size
     with path.open('rb') as handle:
-        position = size
+        position = os.fstat(handle.fileno()).st_size
+        while position:
+            start = max(0, position - 262144)
+            handle.seek(start)
+            newline = handle.read(position - start).rfind(b'\n')
+            if newline >= 0:
+                position = start + newline + 1
+                break
+            position = start
+        complete_size = position
         suffix = b''
         records = []
-        handle.seek(max(0, size - 262144))
-        tail = handle.read()
-        complete_size = size if tail.endswith(b'\n') else size - len(tail.rsplit(b'\n', 1)[-1])
-        position = complete_size
         while position:
             start = max(0, position - 262144)
             handle.seek(start)
@@ -128,8 +133,10 @@ def initial_records(path):
                     item = json.loads(line)
                 except (ValueError, UnicodeDecodeError):
                     continue
+                if not isinstance(item, dict) or not isinstance(item.get('payload'), dict):
+                    continue
                 records.append(item)
-                payload = item.get('payload', {})
+                payload = item['payload']
                 if item.get('type') == 'event_msg' and payload.get('type') == 'task_started':
                     return reversed(records), complete_size
             position = start
@@ -270,6 +277,10 @@ class Monitor:
                     with closing(sqlite3.connect(self.database.as_uri() + '?mode=ro', uri=True, timeout=2)) as connection:
                         has_receipts, receipts, rows = load_db(connection)
             self._db_sig = db_sig
+            rows = [(updated if isinstance(updated, (int, float)) and math.isfinite(updated) else 0,
+                     thread, title if isinstance(title, str) and title.strip() else 'Codex 对话',
+                     cwd if isinstance(cwd, str) else '', filename if isinstance(filename, str) else '')
+                    for updated, thread, title, cwd, filename in rows if isinstance(thread, str) and thread.strip()]
             self._rows_cache = rows
             self._receipts_cache = receipts
             self._has_receipts = bool(has_receipts)
@@ -283,6 +294,8 @@ class Monitor:
         present = set()
         for updated, thread, title, cwd, filename in rows:
             present.add(thread)
+            if not filename:
+                continue
             path = Path(filename)
             try:
                 stat = path.stat()
@@ -296,24 +309,29 @@ class Monitor:
                 continue
             journals_changed = True
             task = self.states.get(thread, {'id': thread, 'pending': {}}).copy()
-            if previous and previous['inode'] == stat.st_ino and stat.st_size >= previous['offset']:
-                with path.open('rb') as handle:
-                    handle.seek(previous['offset'])
-                    chunk = handle.read()
-                boundary = chunk.rfind(b'\n') + 1
-                records = []
-                for line in chunk[:boundary].splitlines():
-                    if not relevant_line(line):
-                        continue
-                    try:
-                        records.append(json.loads(line))
-                    except (ValueError, UnicodeDecodeError):
-                        pass
-                offset = previous['offset'] + boundary
-            else:
-                records, offset = initial_records(path)
-                # Reconstruct the current turn after a service restart.
-                task = {'id': thread, 'pending': {}}
+            try:
+                if previous and previous['inode'] == stat.st_ino and stat.st_size >= previous['offset']:
+                    with path.open('rb') as handle:
+                        handle.seek(previous['offset'])
+                        chunk = handle.read()
+                    boundary = chunk.rfind(b'\n') + 1
+                    records = []
+                    for line in chunk[:boundary].splitlines():
+                        if not relevant_line(line):
+                            continue
+                        try:
+                            record = json.loads(line)
+                            if isinstance(record, dict):
+                                records.append(record)
+                        except (ValueError, UnicodeDecodeError):
+                            pass
+                    offset = previous['offset'] + boundary
+                else:
+                    records, offset = initial_records(path)
+                    # Reconstruct the current turn after a service restart.
+                    task = {'id': thread, 'pending': {}}
+            except OSError:
+                continue
             for record in records:
                 apply_record(task, record)
             task.update(title=' '.join(title.split()), project=Path(cwd).name)
@@ -335,9 +353,8 @@ class Monitor:
         for thread, task in self.states.items():
             status = task.get('status')
             turn = task.get('turn', '')
-            suffix = ':completed' if status == 'completed' else (':running' if status == 'running' else '')
-            dismissal_key = turn + suffix
-            if status in {'running', 'waiting', 'completed'} and self.dismissed.get(thread) == dismissal_key:
+            dismissed_key = dismissal_key(turn, status)
+            if status in {'running', 'waiting', 'completed'} and self.dismissed.get(thread) == dismissed_key:
                 continue
             if status == 'completed':
                 # Refresh receipts even when the journal is unchanged. Existing
@@ -353,14 +370,16 @@ class Monitor:
         if not publish:
             return ordered
         tasks = [{key: task.get(key, '') for key in ('id', 'turn', 'title', 'status')} for task in ordered]
-        encoded = json.dumps(tasks, ensure_ascii=False, sort_keys=True)
-        if encoded != self.last_output:
-            atomic_json(self.data / 'session.json', self.entries)
-            atomic_json(self.data / 'snapshot.json', {'tasks': tasks, 'updated': time.time(), 'error': ''})
-            self.last_output = encoded
-        else:
-            # Heartbeat allows the panel to report an unavailable monitor.
-            os.utime(self.data / 'snapshot.json', None)
+        encoded = json.dumps([tasks, self.history], ensure_ascii=False, sort_keys=True)
+        if encoded == self.last_output:
+            try:
+                os.utime(self.data / 'snapshot.json', None)
+                return
+            except FileNotFoundError:
+                pass
+        atomic_json(self.data / 'session.json', json_finite(self.entries))
+        atomic_json(self.data / 'snapshot.json', build_snapshot_payload(tasks, self.history, []))
+        self.last_output = encoded
 
 
 def main():
@@ -369,22 +388,24 @@ def main():
     parser.add_argument('--once', action='store_true')
     args = parser.parse_args()
     DATA.mkdir(parents=True, exist_ok=True)
-    collector_lock = (DATA / 'collector.lock').open('w')
-    try:
-        fcntl.flock(collector_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return
-    from providers import UnifiedMonitor
-    monitor = UnifiedMonitor(DATA, codex=Monitor())
-    while not args.parent or os.getppid() == args.parent:
+    with (DATA / 'collector.lock').open('w') as collector_lock:
         try:
-            monitor.tick()
-        except Exception as error:
-            atomic_json(DATA / 'snapshot.json', {'tasks': list(monitor.entries.values()), 'history': monitor.history, 'error': str(error), 'updated': time.time()})
-            monitor.last_output = None
-        if args.once:
-            break
-        time.sleep(1)
+            fcntl.flock(collector_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        from providers import UnifiedMonitor
+        monitor = UnifiedMonitor(DATA, codex=Monitor())
+        while not args.parent or os.getppid() == args.parent:
+            try:
+                monitor.tick()
+            except Exception as error:
+                try:
+                    monitor.publish_error(error)
+                except (OSError, ValueError, TypeError):
+                    pass  # The next tick retries even if the diagnostic snapshot also failed.
+            if args.once:
+                break
+            time.sleep(1)
 
 
 if __name__ == '__main__':
