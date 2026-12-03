@@ -1,4 +1,5 @@
 #import "SettingsStore.h"
+#import "InputMirror.h"
 #include <math.h>
 NSNotificationName const SettingsStoreDidChangeNotification = @"CodexBuddy.SettingsStoreDidChange";
 @implementation SettingsStore
@@ -8,7 +9,7 @@ NSNotificationName const SettingsStoreDidChangeNotification = @"CodexBuddy.Setti
         _mutableSettings = [@{@"enabled":@YES,@"duration":@4,@"intensity":@0.8,@"palette":@0,@"allScreens":@NO,
             @"style":@(-1),@"styleVersion":@3,@"showStatusItem":@YES,@"mascotID":@"foreman",@"avatarRemoveBg":@YES,
             @"customAvatarName":@"我的头像",@"theme":@0,@"suppressAntigravityPermissionPrompt":@NO,
-            @"inputMirrorEnabled":@NO,@"inputMirrorStyle":@0,@"inputMirrorExcludeIDEs":@NO,@"autoCollapsePanel":@NO,
+            @"inputMirrorEnabled":@NO,@"inputMirrorStyle":@(InputMirrorStylePrinter),@"inputMirrorExcludeIDEs":@NO,@"autoCollapsePanel":@NO,
             @"doNotDisturb":@NO,@"hideUninstalledSources":@NO,@"disabledProviders":@[],@"settingsSchemaVersion":@1} mutableCopy];
         NSData *data = [NSData dataWithContentsOfFile:_path];
         NSDictionary *saved = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;

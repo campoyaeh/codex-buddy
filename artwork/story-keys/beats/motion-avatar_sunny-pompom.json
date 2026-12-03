@@ -1,0 +1,965 @@
+{
+  "tile": [
+    250,
+    200
+  ],
+  "cols": 8,
+  "beats": [
+    [
+      {
+        "pose": 0,
+        "ticks": 4,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 1,
+        "ticks": 7,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 2,
+        "ticks": 7,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 3,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 4,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 5,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 6,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 7,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      }
+    ],
+    [
+      {
+        "pose": 8,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 9,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 10,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 11,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 12,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 13,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 14,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 15,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      }
+    ],
+    [
+      {
+        "pose": 16,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 17,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 18,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 19,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 20,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 21,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 22,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 23,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      }
+    ],
+    [
+      {
+        "pose": 24,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 25,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 26,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 27,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 28,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 29,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 30,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 31,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      }
+    ],
+    [
+      {
+        "pose": 32,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 33,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 34,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 35,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 36,
+        "ticks": 6,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 37,
+        "ticks": 7,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 38,
+        "ticks": 7,
+        "angles": [
+          0
+        ]
+      },
+      {
+        "pose": 0,
+        "ticks": 4,
+        "angles": [
+          0
+        ]
+      }
+    ]
+  ],
+  "landmarks": [
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 0,
+      "collar": [
+        97,
+        112,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFW0lEQVQ4ERXB2W9cVx0A4N/vnHPP3WYfj5e64zVOg2uVpiGFCKgqqoIQFYiHPiBVaiWeUMtfwAsPCLFIKC8IKiSEeOsbi1AFYosikAJKmzSJ2ni5thPXM7ZnPDN3Zu4996zQ78MkvafuBE/2+4FCU9xNc43WA38WUsFbcyvqg7j83LUWAO7dOcV+NetCxqU36jweSoyYq+hJOF+tNcuwP5itP78ZA773/vC4Gj0WznRWoNOVg5HhIXFFGBVCh8ubs0euurq+QfAvN4/PKyZVWaaXTrK+Is4gDWVRGGNpXG+3ZwdqYfFlH395eEAKbzLCtBUnH08dUi/kshDGAa1XgsYiaRzblddDvH7voNjosJHtb+13XKPskaAVTHOR5eN0pDBcvqRUOPNmiD+4tVeTlYmZynraenqjGhLmOau0yPsnO7s9Vt7gE3/rOyF+/8aRN1wg3Zm8sfFMtRRQgkicNc5kaff4/T26UB7yL78R4I/fPdCmFA1XyKc3akHEDXzCobNGnPdO/vlxKepXX33Nx5/9/pGEwJt9trYa+17LjQDAAQBxTk/OxYN/TGxe+/a3PPzD2w9JHJVfXKI+o6SsC/iEQ0Bni4Ea/PVwosrfewHxxvWHc/Vo7kXPEKBAEBw4BAvgHOhJoW4/Ohs13roG+K/rp+1KWLtGC0SCFJxz4MA50IA6l3b/bLRXfeMq4K1fDBZLAb8aCCBIPQBrLVqHVBsweW77HX3of/MK4Ae/6czFpblFTyL1fZ9YI40DAB+cTKdai+N8kn31CuDuOzsz/kozYONzV6mXQt8pBc6AGW3vHunFZ+ppV4xfeg4w+dODysw60u7fzg34lfZLDWvB6vHt+ycuYnnjK83ekfj8s4DJjYfRWsXk/7HLoczG9sKCR8CY/o5pNUvQe7zYwke9zz4NmNzdCdatUdJHxkAWmoXEuUKasEqs0lYjE7vPbwAmux/Fbamds8wo63QReB6R0nFzNoHaLAFg+HDtUow3j3rxEwU4ovYHe8PGVlt5UTnN+WjvfnblvHUp9DC4W19Yx99NBmFbOiK6o6f+fv/rutZw5fJAsAeX/0i+4DTzGfJTlq/jj6Zb4omCMkphmoNHuDWBP9RccmtyFnHMtXf63vIm/lxMNuuCeBStzhQph1Z5fKypFQV43Ge20F733sVl/PX0YGs1BcqQECDIoLC+l0vHrXFIKOpCRftUX8B3hvsX10eWUB4yZ8DklvtcFoZy7ShFXWgZ39xQF/HdTrZUTTUhfkSkKgpTDlmgBJmKEiOMikKreNc11/DGmTFLI+2AcGImKvRD5lGbQXgooxJDrYwqd0R7Af9d9B9fzQrjgJJsUNeHa9NGZdybBsW8J2IEbXXpwK9u4p1H1eSSyKxx4M6Cpts/G9eiYgzN2Sb2Ax+ssf40Npdxd2c2D7LMGmPG+UxEqJgMMsXmamhgSALqLNBotDKHSXoSTKtjcFqdQ9UjDBwYQ6gxqCY8IEZ5PbN2gWHiuoenV1MCTo+zgDuhnAOtpTJTddlnVotoeGHeA0wAiruLY4KWaH3y9vw35uMSOKMHD377pVcMWCEak88wAEwAoJOiQ0Ak5CfJC+Xap7Bzcna0e+1Vaq2U2QzZRABMAMBsM0kJIufHP/3Qj9AQL5CTH65KrYUweLkEAJjA/x31wCeMeAzv/8qsa98zuN3+LhhVCNFpfw4BABMAd3qyvcw55ZxZuP3fZmyA5sMvrqKUIs8PVlaXKAAmkB/wi8M/Pxky7nNipttDaRwpldYCp4qp2f5a/TBbqiImZ8ftFZ1+eOupKgm5h/mpNhqIIEvE6qncjl8pRcOPSqv/A1W+CSEdiDM7AAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 1,
+      "collar": [
+        96,
+        115,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFS0lEQVQ4ER3BS2xcVxkA4P8/j3vv3DtPjzN2PGMbN7FpFAdoESRqiyJRIlUg0R1sECxQW1XqGgmh7GDHDgkJNggJiRVICJpFkAotpQIpgFKbpKnj0zw8ju15eO7Mnfs6j5+U70MF8J+9fOdsO06bkZnd7+eUZ/UwbzwjEoPRlt5pt7svdBAVDP6VxIOt2BWmlp5MHw0NiYhkmE1ZtdpYbt+Hc82t5yUqunvLN7IsnqR2sRgm+XBEEZc8zsNWo7q4uni0u9apvtBDpd89noxyNiiY9qr3Z46Z0hciKUACMX/x3PbJ0eb82udR5b+/mzKtXTbtTthe7pAhqxWpMzmgX6+Hq5sqyl75Gqr8F7vtNK/NTs0cp4XfCoOoHmlt9Xg8nLnF5bDNh5WvfgvV41/fY3n7NBPpuCl7m71a4Au01uh5fPjxbtboBjL1X/k2qtu/ugfx+hNPlv61bjOsSMYAgAhcHo/2/3bUbOuZ/8arqO787H6eNSzr8suXgkokCwv/h2DyeLz352mlTJs/uobq8CcfmUJGrauNrcjz6mxsCAgBEchks+m77/PUrP3gJVTp9Q+RB43LVyASgnNrHBAgAgGRnqef/IFO5+evX0Clf3mjXg8XXlqznDMO5IjgU0RobZYPb+aTpPrTNVTud3/qVaLa1prmjCMSgINPOUdkyvn0v+M4kz9cQ0Xv3ViqBMGZdYfC8zg6S0ROeqVxzqTzJH38JAnfWkEFO39cCNhC2OEgw0iQc9oQMjR5PhvrRSyTncR/cxEV7N2oBNEKVgf/nrJ6p7cakSNn04d3TmIjli+3zO4geLOKCvpvC389dIO/yFoRmzNXlyWzrjy6NW8vRvqRuOIGd6LvV1DB6duu2QOI7YIPxbwMwgDJ5ImrVYDIzTizd9z3KqgguVms1AmYRU9AmoEnuTOpDSpgDQKRg8PT7wSoKP57vi4I0Jz0Fb/UlegJylMxvb0XXwwurDhis3vf6KJK9h/QBjoo9tTqPx99ZeNsQ9bFILH/6LzDv9lf7oHDYra2gEol5ugZa52l0DzInjX5iq2JUQ7jSHs8DPS8cOXpwRdR7d6db3fmFpw1pQMWtJmTcq6hnFrGg1CWqTZ70TKqe48H65sjA8C5Qy48LMmTaQlAFoUv7DzX7oB6qA76+fBLmQUSPkeOJudCiixH40lizOlUu/LW9hKq08Mj9bLT6FB6EosYmyhlmrGsqPlE2hiN8+lSHZU5OCp7LGVA4PG0SNe9LGL5JKRPvJbnrCkdn03OB6jcyQA9PwUCYmVSm5Qm+2z98Ud+oxnmoed0ab24zRdQ0cnAwkJClpBi0bKHE012zhuds/I4a3imcJWRv7COCtL9etxKrDVok7bPKY1nRa0lOEKSBAGUVIl7k+dQATwMR35mkGxqloTwuNUajAXnphRwV6A3rG+soAIo+7ub5FBQllDKGZIzjkD3+89vSNSJyPPtLkcFAOZgUs9AoC0/eO/rr1aFIJjvj39+eP0MYpb6p9srDFDBU+XO8ilxIGF+835XNnqD7NGxDl+7QkynWpZf9gFQwVPUj5kBJM87+fGgUkUTeKPJy98V4NKCTVc3OQAqeGr24HDFMUDh4a3ffqZd4cyNDl7voMsykw/WOmsCUAGYQf9c9NcOciZ8Z96ZtLmUZlC7irzICjt8sfGhvRiiguxQnKv2bz+8CJ4ISCf7mWdFWVla4LbMbf/8sw066G/g/uj4QsO4/skH/iXfC9CmSWIIyFTbzupyP/pcp81Zuo83sy+E1tHD4XDPfy7yGZnxsXVGhx3hXHE7efFsu8W4pP8B0agtdFFLyBQAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 2,
+      "collar": [
+        98,
+        111,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFXUlEQVQ4ERXBS2xc1RkA4P8/59zn3Jk7c+cd27Gd2DgkFQjShiBBhIgCm+7aRVmBVLVdtOqyG1aIwgY2bCp10SVCQggVoagSahUeEoEA4RGc2I49Gb/G9ozn5Zn7OPfcc07h+7AFsPfZIY22h/nFyvT44GiUSOe0p/3ZOXvUitxqcLUOP8GW3v9+3EUnmtq+TLcPp+MxVnKiWLcNr3Z0t1gvzz1HAABbu1/QTdqMIeJla+vuKBIiZ2clbxq5xWLF3ndP2489RAFw49ax0Xb0STislvrDdj/iWMwcFaE/43mFunUnX6tdCgDwy2+Hg3URjBVyO+h0+SRSjiFS6lkJJ3bz0frtSvGJXwLgRx/tQ1jthF4bzu3ucGIBJ3YIqKRGx7PcFWcv9/w1AHzzc+GQ3J3i4Lgi25gzTcfNeToZDUKeSL+ZN0qHxuXfA+Art4bT8jCp7cvypPjwcj5X8JiWPB4Nhr1vt+1Zn0Ty6h8A8NXrh7IygHrHWpmdbxZs0yAEtOJJFEadj9dyVWegfvNHAHztg05qZzqIHr1cz+dLQgJqANCCJzw8+nDTMMf+Sy8B4GvX2xkxjKW5R6q2nQ+iCAE0IFEpT7hY/SCO5em/PAuA/3z7vpnLzVwpORYzLFtoQNAaQWcyTWD477DfP/vqPADe+PvOKT+/eBEIJYQgoYgKQGmptUxI/PFotFd8owmAn7wen8p59UeIJvgzSkAr0KCVlgLED8fdgXy9CYBfvYl+3gguECBI0COJ0qgRAbROQ8aH3c2Q/60BgHf+dZJ33EaTUk2ABRZPlEYNMNzqdvnKIgt/PFZ/rgHgxvttzz1dMMjWRqpoMHemQLRSanJ93c15snaJbm/SFysA2Pr0a2+mAfDgfhVTkToLdZfoLJlk1TylYcv3wrvidwEAtu58UjjrAu/OBDaK8SRG0wTBM79oYSa4Urh/9FsfAFvtWzBvIZrItEAZjzWxWMqJP+rlXFpUWsr9pwITcG1rPZu3NaVqe7xzUJmfFaZDZUL29m48fuXmhQUFauNcYZngfwejwZJJMNo9vHhz9Rp1i8y3T2IlFj5/uNyVVCjgLP2Vg+9tQqlsAwVkkGTasKQsmX3BslRo4hHBte7eW75SxHd3Vy9XLUUMoiSXxLGldMhUMZJJJBpFrGAtbDwd4PX25krDkGg6LJOKIChkNMm0SZQCVDxRep9Zlwp4Yys0CwVJqOsiKJUIE113mGRhmSqtFOdKry2yxw28uT95cKYmgDKDgZ6eeCVSMMI+7R4vMYVZJrRae8g+z/Cb7Tj1C5EGQgnyIWXuyG907yXYRNcGUIrIqMSWGa6v+jQ1QqE0IXwUeGuHwixPRt5CJel7FgFt6LFTXCG4tZ2N5KlpIiXA0JyhINJJKJwCk9iXHkFtUC+uzgC24q1apxQlSihxUskZBmZaKU0zpY6YA1rZie2eMwBbund477wRAkgVA5UCkaosldHu0aVlnaXSGp5dtACwBTp6EBemQBjKu/958potGkyG/OgN408eJDyl6hkCANgCgPS7YKyJjaj+cW85gEWxszcI+ctLIJIkI5VfwE+wBQDZbUtpNBglvbcOyo5UWk2HF/9KIE64tfrUWQoA2ALV2zlJF2JCLIOxH99ZsU0t+Lj9wnmSJhF05rg3WyaAm5Mdu+l/MTglqekwgK87eUlU0s9ftUgcp9Per6uTg8lsHj+ElaLs/9Bns8rMMQRxf+wRkYaLgSFCnq6fP7Pg4vEG4u0mFdnJLvtffiVvmYhy3BHjEK0zZUx4f2NprjFPEVQPj7SWWXxAt3qdyw1KAMZ7YaqoO5MTsrdrX3AaNSSg6f8Bt/Lm2Jm3SfEAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 3,
+      "collar": [
+        97,
+        107,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFVUlEQVQ4EQ3BS2xcVxkA4P8/59z3nZfn4fErY5M4sWOloiRVnEgVSEVIrLpABVXACkHVRdU1G5CQ2AI72gULNiCxKItSWAQUpIBoVHBJaJ3Erad+ZDz2eJ537tx7zz0v/H3YBv7fL8ShnA1q80F+vt9PhFwuR87Kl5pM/Lvnrm7cqcIFbOtP9hw+rAUf276OjnqxiMjCFMsVi4LHjsTqxtZLCADYHj4ex/vri91j1Yj3jwY5QKjzmj1W81caHjlJl5e36wCAjx8NVDppDXLI+HTc70cp+KboDXk5AKe+tNodXtu4wQDw/VMDnROI+MC5dL4fa5JxUrTPE6CEeEuVpeWOe/1uDQB/cUwGQ6ry5KxcepIqQ6hvGyWkUMo4Cws1eyqXX3kRAN9uo8u1tD4Tiye8UC16TiXUSPN43HveF6Xrc0d+6Tu3APAH+3Y2ribThJbY5asLocNc1NJIkQyOD3fPy+txsvj9bQD89kkvmQtPqPLX7i77BVdrNAoMgEj7/c//Oahag/UffhUAv/VZx5RBBu7t203PR8GlIVrjBZmMR/+6D1qtv1MFwNd2RpRZhe3Ki1W7wDIu4IIxSAhm8eyL38tUrv26AoBvPJhQv7z1Tctj6NuRNAYNoAGkVM2S6R8nUbz8yzIA/uy9UWGldu2WYYxYdAZGAwIiIAOdJPnD4yir/aQEgL95d7bWrDQ3CKHMcXJljAIkSCkzSZxn3XaPhm8WAfCDX5mFelBtoU2p4zOjjFKUIfSODp7zrVUzepY0vlcAwL+/KyvV6rynTk5j41ZXLlsSKDE792IWUL54x3SfVb8bAuBHv52UF6/YfO9RpaQFeF9uABDIPo/LJRcmnUWfP8XXAwD85L1OYXNeRbu1egBaIXUsMIbnWHCk4FIBOZu+6gNg+x+Pwo1QKmOobUHOjeWgyrkMh6e6UGWANJl83QXA9t4Db9MCI406P+MLTeU6QT7O/f/9pXOjmd6tI1OdW3UXsN19wK5RY8TeR9c/EK1vBGFhjvetZG/lw9f42NKEkYOmeonizskzskly4B2/dYAl9BgWsykFKbj2HJSKFD5OVrcZvh+7o5YRQIjMZSbmCkbbeYZaCnQII1KY4mMMX2b4u6f+Rllp0IDGoIVaEkamAJYN1GJmlBr2pOJuU/xDj89fjSWhNiPaaDEj1PZGPGFzjiGEx1yRnfXiDYp/mgWHV1yBxGWgs0lcCoXjTGLrXC86oEQutPPo8txVgveTSXerGitESmTUtzzdr/mHkyArVjxb60wZf3dl+RLizqDrl2oToQ2AGNju8fM0xFjMr9fTScCkVMbtNZYbgLtH8ixcjzKlwSRphUA+Gma0XvdAd2nBSIlMV1Z8wPbZUOimjEApFRVdAKWkoRZjljiUdSY4pUVnDQDb4klrpK0xUTqfNigXMhecC8ME8efKmKThoLnuAmAbxlE0WRkjA82P/vbKJc8BSlGNf1r9UQAmysryJgUAbINJDw43x5RSY4bvlLz5TX3W6U7j0VtbxvCZdJqX4QK2ASDfpRIoRWp9+nNRRKCUmtMXfmx0Psvc6VcacAHbAHp6/rQVO4wRQu/f23AsW1L+8PXbqYxTNTt+ec2nANgGcXgQJ0uMWTaxkN0bLdkujWf2HZKnU67Ov6Z6VrEW4qdRJ1gK8z/7nutYjMH0KLcIKTDaVEmSwP4LN4smU6dDfOjXLSXOnv1nM3Acm2DWAwSqkoUyT9PsILxdK9qE4BSHRkktTzrxwfwKY4hmfJgTsJsNLbPsw+BmC2ouIhg808oYeTwOhk+9G0wjmFmk7NBDLfhf/a1WBRpIQeP/AX1F4uZ4lsqOAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 4,
+      "collar": [
+        98,
+        108,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFTklEQVQ4ER3BS2xcVx0H4N//3HOfM3euPWPP2JNx7Hhspw+omkBJUaumFIGo1AVqQLBhwRZ2bFh2hbpgU4kdbEGw6K5EQoW2oUEQqtK0anDjJL6JX+NkPDOeuTP3fR6kfB+FeGz23gQHDzSKYpJWHdV3Fjsd30iKSru7YeD/KARk9MnwTmmM6jUWR8f7pXIWzLnOUtXZux10X9hg+BKFwOgjMT4Rh+IbbLTfK/KoWFQyMM2lVfXfUffi8218iUKc/DtSfebJsedOdw6nWprezPCarWZjQX/xqLv4SoMAUJjcGJqpyGcTsypOhuPBTFWlqPpZTLX2E8s9NDov2AAo3L41IOvT3E4Srxxkpoi0xbkeCMNpbS168w+M+mtnAVB444O9hh755q1ZNxxrGKZpOyrOy1KSvdIyWbT5na8DoPDqO7o+cI2jge316kvtOdd1uRZZMrh3f+au1Kb5xpVvAqDw93+JFw59PVSBcXG10zShSUNrkZ7sfLjndQf5kz9+EQDdfPvdR1w5hfYXvrXst/xZQSAipvNosnf1wBX6qZ+8BID+88f3DzQ37LX1zlO2PY9EgsAMrookTj96N8qNCz+7AIBuvvOHIbyg8cPAci3OFLQmBoORTtO8//YoTr765jwAuvfn38SNlcri96TJTUNraIA9RhBpmrw3SCZzbzYAUPiPX2ebjYr/omKmUTVLraTmzCCiIs+S8O7p1HqjAYDC4zfytcCzv2JxywxsLXQpbdKY7IZJbcN9sDPiPz8LgMLZW6O2N78UUL+XVfzqeqC0gXz704lrxfwy/+zY+OkKAAqLP+20vPPz+uNPfFtp77k1A6SmPV2t8qLvBId36EcdABTi+t8Xz6yrwe3NeZN0IWyLKRkLr8plUUil7uSvdgBQiC/+1u7UZCZhMMaUYJxklrgnO4N2dd3XxuH0UpcACnH0fmvJKUshdnuToLvGOFen6D28Hf/gODgHHh2vP+kDFKrDfy41zbKIbpmDj792aXhR+fqEjhaFtny7TJDG1HgGoDC+3zNXWF5KbZSp5Zq13BVjMma54dgmz0U52F/7NkDh/m1amKNcQha5MioN5FaZqJoqiXFTzYQ6yBuXAQrv7pZrjTInEBmMWJGZps4K5lqMG8giwW7U288DFB71p7svmxk4Z9AyTqumIUuZD5pzpqnSSPCb9c6zAIWzg/F4y0sVGaYqJ4nVGtUQnSwfWfMVR2exYn3eOQ9QWO7NqFiLhNAMce7vjZOzfH+4sLE8JI/LTGMyV+8CFOpelIlz4wwS5XjZm45PI8mbCx4lQ9ehkiVl/UwLoBDJ58F4fZIqkqd8FUwXecktKJ0ObI8Vbu9c9rQNUAjccTOzTJUuE6dJRVEWUpRaxeWSx0Xub2+eWQZAITDtHVRaUwLk7BZ7uiIclwPTX52/Yogi8e++1DQAUAhAHt9bnTDLgLx+7ftq4pWDvT7NftmWaZ6Z7FkHj1GIx9RnVsFsyyD527/WK9BkxZPXryCbpTj2txYqDKBQi2w2DNVW5tgWYwdvBU3Dhfew/4tAT6NED1f7aLZrNl0bMt+d9/81DVjFMkndv1YPuIej7gUtook4vLzEdXbSj+nqyiIXsjz5wF90Kpyr/O5YM+b5rUDn07jnXnKVZzMUNJZKFVkymXzY7DoVrsvBKbTSfNVV+XSXbVVqVVblRDSEQl6MEuPe584zcxUl08OB4t6SDxVvB0+YquVzGyqnHue6FNmAPexvJy+3oEWRCcZNqOj67PWmgQ7npAtGDzOfpKRh8WiW/u7ccxvQWkmQlun13c3vnhV2C6RLWP8D1XTl31JgpHcAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 5,
+      "collar": [
+        98,
+        108,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAnCAAAAABYw1VkAAAFJUlEQVQ4ER3BS2xcVxkA4P8/59zn3PG8PZOZqePEdhKnbUrjEohAqKLdgMSGDRJIrIoq1E2rSixQN8AGgVgh2LBlg4QQsKhUgYTaAiFN8yRO2nE7jid+juN53nvn3PNkwvdhF2B067PM3g9oJTc4PJwqW6qGxXorSjaP8fK5F334P+za+PYjLaAjllp8r5eOYiibWbVZW6nwe93ayhcuevAUdkd3RqO9tp6pBX9093ispJebqGLRDWq1qBO3LrzUgqfw05vD+KglJidOgT3pHIwk5NTMqXhuvnYqx3qTc+e/6MAc3vhPLMneCbeuh4+nScoZkSRvYm5ZoXG2LZJnv7wIc/jnm3vV7GFeD6YVel0joxAoR0yFxdJyScMpvfCdJZjDXzw4yYcDkDsVu5U41Fmoliwx6fB4mvmVFZsFzmvPwhz+eHOnydPqXtrYLTTb5SgKXUpADHqPu9u8eWaSgzcuwxy+fmO/am04ILn1060VVyIgENBqcPDk4Y24jWntR1dgDn/4tzE4LgRn6xuVUnscI1gEsDoZDuPr18DJ1t95Hubw7T+mQILgykt+NWQ+twCAYIwVyZjv/nXK5eovV2AO3/xLWliMqt8sAmXUAIK1YK0xRsZTcaOTyNpPz8Ac/ubX6YV2ufYCNYyhBQBrLFhrtMpicfLxE6i81YY5fPcdeXGpWDtDNHEpAFpQloA2FuQkkQ92VOUHTZjDf/5c1xeLzSagEzKCGqUkYO348/0je7k0eBAXv9uAObzz22Qh126FdnvX0mB5DZVGhN4/9okjiy/njjvBt+swh50/7LjNdUJvH9SpEc5qFQFB97Oq56a7pul8Mv5WHeaw+/4t5+KiyXbOFowWmfBcCkZaz0EgVkky/PwbdZjD7v0Pg/VIAxLHSDUTbsBQKwL3n+TzawtK8c7LDQIA2N350DsTAmK8e2+/vNZ2o8iZGf7fD8Tr2/oqk+buxsIpAoB3H31mlyMF/EGtd/vVyXLRLbIxSangDQOMSxhPys8HAPjBYzxZ8jRSgDRjOdfYCGLHVSPLfGa4pCebaxtFAHz3X4XzAUgKVgpaco1CB1N0mUEDlqfC+3d4+rkiAL63K9V5I5AyZMwhWqHDYomUGEDI4sy7Vjm9ngfA61vjziueAOr7FiyHiDIaKzl2Q7BWpMLvFBbPhwB4Z7sPlUKKxPWtGopcY1imR4eRUU5AUHAZjuzSWQqAn25qTJuxpcjINKv2B+NyOBhFa6VDHhIrdO4wt14HAOzu7jjx8lQRZDxtRPIkmUqvnkfF+zm0RgVp/jkfALAru/7YzySiGocNglYLjYyA4WkAQlhRyK8SAMCu7Q/Hjm8s8lGYt1k2k0qHJNktvuhpPmP9wqU8zGEXbPehf1pQAJ78nXyl4eccafyPfvXal6xKZ/7wqgdPYRfAxjefEUgY4u/f/xrmaslBT+y8+n1iRZrF0QaDp7ALRo5uL4YGHZckP9vKhRTRFQc/uQCSJ+aTxaWFfMQI4N30mAMO6sCoz9zN311ymTaQiu8RyGZyeGrjKC3MJuUQb0E5r+O9a6vguR7BayMECjpbfcboRGT7X20FngNiNMKpNYrH/D294vquQ9JtAMOC6aJrZ4naulRq5UOGhDIcWQNqMtn7yF0NmOvYnvQVH1daUs4GW+vnVLPoO4iGY59aA/FgTx71zhUcxvRJolhUtFIc3mtczfOlBZeiVC72PGqt6h9F/Y9vfn2FMM8hFrSS8tGfXli+4qXLPiMmDcn/ADFusy0lmxISAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 6,
+      "collar": [
+        99,
+        105,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFPklEQVQ4ETXBy29c1R0A4N/vnHPf856xZzweP8CPhMR5NKStKHRTRIsqVFG1sEJCLCrUBf8CElLFCiqBumeFBO2i7aKoaqkqKESgktgQpyQ4vnacSZx5ee6M5z7OvedRD1W/D304Md4c6mGw3SF6BoIxzDbX5uBwiBs/LML/oQ8gbrXbu6GpbNXvpDQRrXKpXi+Qm9/UHju1QOF/0Ad48Fkkwt30nHvYG/X7Sd1LKhXHdtJ7k9XVC6sEvoU+7F3fFw19UC3y/f0OV9oWOXFMFh5uFOO75dbZFQpT6I83oy2Y5YYnRu2Dw4n2gCWp2yoQs7qU+a2Fyw2YQv9abzIxwmPdddSwNxqGlhNL0+RcMa+1TsKLD/0ApvDTz3dHlXafjqIL9/cSTRTkACFLOObzuZIrat95Fqbw3atfVKDD+MCdvQ52oZwrVT0Ls9HB9Y7ZqGswHn8JpvDtf+0uxUnHmBDauLA+YyhqUgaSj/b+9pVas8fOky/DFP7mo46sDQaFuPH9czMFK02BUUQQyaR75e8kFxZ//jJM4auf3gtqY12uPn7epQWSZEgIBVA8jYPfbwn0nnsFpvCNf9wMCas9udq0CEGtEJEg0SASIbf+OhwWX3wBpvC3f9qh1cIT3zMMRK2AIBCCSLRMMt355+he9KtfwhS+//bt1mLu/AYSojWi1oSSE6h5ysOtw273+edgCj9+bfdipVLdYMQgBtNSAxJCdXdnnyws9XcOB089C1O4+aa/UinNNUk0yIhTLDhItQ42v9YVZ1i79OB28NhPYAr9P384Xy4uO5MPuAuaXX7IpIQPD8lcSR/dbVq3RuefgCn0v3pv1luq6au1M7ZKQq0pozxMi2Uj45kkQfvsozCFfv8dL79my6zEDJIFHDQlMXf59rBVW1RS7Z3eMOAE+uEfZG2JEGKoXpcVChk60KPjG/9Of31QX0C9U11dZACAfvrhuNIExu7sJB+dvUwbuYJuk6TGicFoxuFOJd2YBQD0O18k5QYSNszbIwsTlzB6JEimNObzPILebvXMaQDAW9sqgHlNTSKFUFZOZoROuGYmmI6acH0wLDYvAQBub3783VxJEUaJYTDKx4waURxj0Vao4hS6oV2/AAB482oX6VqGzLMQdTYyXGpNAjxWBU9nPEPRNRZPAQD6N4/uD34klGMQkGlAml2YH2xV04LIOzLLSNRr1h8GAPQ7nft2HQVoCumoftRJwYrH3nLraOiaStAsNRcWAQD9qH1kMWsiECAoNPQ4jFLmeJZSA8yp1ODEXikDAPpqP0po4UhoSKJF1zBkrFBpobLItURsRjOTSwwA0IfoVr1XHnAJsa7TkEsBVPHxFv4iDzy077RWS3ACfYD97PbGOJaA6vr25VNFo+Lud/lbP34GZBibk0ddmEIfQHX2HC9SlJJ7ry8uxClJ253szOtM81EmlufhW+jDieTLSqQJI+za79KahVTGw5d+prIoML5caxU8kwCgDwBi9Ik3l6HJCP3LJxedHJXD/vN1xQMRzJS4kTm5IkNfJ/0uYdfWGbMsRuRnx55pTKLTCyCicTh8pmDlk35vlMPPuyzXYA/2tlcczzOZjtoKhbbzrs6G8e3V1WrJoYSoXXzr3CM6izq99Mb8rOcaRB7GlMd82RZBf3dpbm62bBKkWmFfC5RidCCDr81zJZOQdHAsWMnO+H+2VtYbSznbQKqERN8xpJTiLsdvriRPL1NEJZVWMjv4wPlpuVW2HEKloBIfICqQ+njk3jj8Y/PShqk0KKXl3Sudp9frVQp5FJmB+r8rvbnqVtWehAAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 7,
+      "collar": [
+        99,
+        103,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAnCAAAAACpyA7pAAAFC0lEQVQ4ER3ByW9dVx0H8O/vnHOnN4+230scu0kbQ+I0cV1bKhiMoEiw6gqxZAVIZYMEEhLL8i/QBYgFQrBqWVQICaQQUYLaQFIcu0OcxLl+sRvn5c3Dvffd6ZxDnc+HXABqtD8In046n/kkGk43qFdri3U57dirr+YYniMXkMe3osmAJSYNBoM09euVfKZ0wQ4+ca+uvVIinCIXePjJeDzp+S83k+Onk+6QqnaYKc2spvMw/NqL63mcIle2HvROMrXx4AK1H3b7iGHFTto7d6lWK8h7mY0NB18g1/+v9ySpx54wyT85fBxyTsKfFSsxSvMvNHoLr5wnAOQe3jw7nk69cEYLx8dB5IdkzWYWUsuylsq1rHptzQZA+9dH7aEfmrPj+vztOBKCVfKxwHjox1bushmxte8XAdDtv7da5aEx7UWN/qDRbNZrdUsRzTqte59FzcUhu/bDKgC69c6DKHeIYyEdZ2ujkjUMBkDr0O/cuT6Zi8ytN6sA6OYfD0bFTjiWmc3NlbKUAowAggp978O/zCj73R+XAND137knWRVJ+xtb1Wwh9TgBIIJKo7Dz3uhz+vrPygDoH7/d6zPwi2ubVVM76YwBGqSZlmk4u/tkZ7r1iwIA+vfbH4QiN/fGmUKWk9IK0FDQijTicHB//3Dj5zkAdPc376n5udq3K5YlhMFSJZWG1trv9/kcPT5oN35SAEAP//Tr2mIpv1UTjkJeMB0rBci7fxtpfvZ1ddCu/KAIgNwPf7VQzi+s5mn3U6VFdXuRaRmNXLOW063xxc5B7nslAOQ+e4uXCutl9ZF3oayltgs5Sv2ATNNAODXZ/eSNEgByZ78/zi9eQ6+9Ygv4vhaOmSaxKvjtUhHa6n3++hwActV/btSWlmXIhdXu6qJJGZOFSr//vxde8lbniT5ePycAcnH019xyQ4KGu/K2uNZYyBZFW4Rpuz7PmFTWzkphESAXg3cK5+sK6ZE4u19peDbL2ieGVjqW3DIS0UprmwC5yaNWsFRVmgvpK8WyXJE1i0kqxjhUyPf6V7YBcr2d9qJVTokAzU3SCjrjhaljKA0dBvyelf9qBuROd/61dsFOlHBspVUSGnnBYi85qWUSJFFoPDAqmzmQG+ypo8yVUJNlI4mGVIni6uARYyVWUUmaiKf+l9YBctM9+WntUhhrYVIy5Fn3WcaOprmrmZ5f1DKxOvb8FYBc/Xg0MudiXzHBR/Ey98dx7JQzidZHRTOJMyeFMy8B5CI8eMbm9QRkJP0zZcg0ppgR2MyrII7sabNRAMgF9lN4+UAzlvoV5sdRSmRkntxqfkckQWK1rp4ngFxg0C58vDzjnHh474PX1op5J+l5d/7w5kYST6UsX+QAyAXQ6+6upkKYBjt5q1kKAr/fj/T2Lyn1PZpuC3yBXAA67rVtCNPm7P23g2aOQ47aP91WoR9w/ipOkYtTas+UQjimpnf/eVmYJLqjH+UReHr2cg2nyMVz05265EaG6+BGappGqF6c45EXDVYWUuLgRC6eU4PdEjdNh9SkC63lbKGgvai9d8mpzpeGQUgfUTphKk5mo/11x7Az0IOxCidihYfy6Om3ivUCB6cR/XmR67OJH/rHN9hqxc45TPUDGFlo/ejO1W/2VwRDCoPGIBVLSkeHLf7ulbWaYxBUrDTk/TtL576SLhAl0jKoyxXBF2k67nZu3j2/tewIUlrJdPf65ZWlLwvOEAgT/wcFSqj41sM80wAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 8,
+      "collar": [
+        98,
+        102,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFSElEQVQ4ESXBS2wcZx0A8P//e8zMvrxvrx3H9tqO7boNjvNOqUpBgAAhLghx494jx/aM4IiEyqVCPSKEgEocQAVEgCaSmxjSBgs72SRju7bXz5nZ3Xk/vu9jAr8fmpCLN45j398/DHzRKEd+ozs1AQN/KGa6l1vwf2gCyPDJ0bbrB/Xq2cGpKsbjF1ihVdeyzaG+vHSzBP+DJsDOv2WcWEe1Refo+ZEn9ZksbTVlwtpnVndxdZnBS2jC8T/9w2I59XRuPduzE1kZi8YgKE0uXTIOdlrdm5PwEprZp8d73qznIWF28HnfTbjBs6xUQF6/cAn2Z+dfR8ih6dwXrgzkKAiVfHGWIFIeSZ6lGUx2KpMyWv1GC3JoPuolox4N0Jlw8dMUeaVZ1rShPfDjQvtCU4QL31mBHJr3Hp9nNs0c68I+lOcnWrVmUcPQ2Te397DVJafzP7gKOfz4L/doAso7ZmOVN+40qQJAQJV5Tn9jPayVnMl3b0AO7//mPve89kkwdfnOQo2KBBBQKZF5jrP+D0Gh/aPrkMN7HzxSg1TLOl+9Ol7QaZgiAoBSIh5F9q/3I2j9+Drk8K/vvfBSWr58vVvjDFEoBFCAEoQfyL899+3CT16DHN79YCNg47NfaVQMAoDwEiJIBUEAva3AG727Cjlc//lddnGuca3NGRACAhGQUiUxPg2r7pblDt++Ajl89v4vp2c65aVxjQOMcU+hQmSyt3FwzuZvpvuO+/01yKH5+18sNFvVuap8shdXdfZlQyog1t2oXmN75RXr0P3mFcihufleozE+PS7+Tqa4SMRsg4FIz0iZYSakUgfDL74GOTTtn8napZnCmbXAANIk4xyUG4Hhh6UCEvQOXl+GHJrJb3fqqzUCRPDQ11iqOAtDoR6sTyzyWwzE7u0FyKEpP7tf+4JGCJxvOv9ZWmuVjIIVCG9Xrkwe1YiSW3OLEwCAJhx9VFzmhLjbrYsf3Zg+b9Ki63CqSQkElMgOG3jNAEBT7D7QlxkgoVJoGWNK6srS2BAMg0KSxsP1q7frAGie94zjBZoiRQWSoEYVMews6qAiGEciHPTLb7QA0DzsmdeKLERN05GCjDmi5voub6pcImLnpHqzDYBmv9frzBQj1IoMRTqsl2NWPB+EkjSIkqnIhnZ7tQGA5uhf5Lhb94HrVCY2GqE11jx0h1c0v6YSoXAYTSxWAdCMH/LdpbIrCaPSJjMvRjxLs0qzIh1VlAL4IJx5pQCApnxqH0/VPQEIyWC+lcYxCIRMSk9UZCKMWGssAQCaMHiisvEoRanCdJrTLE6ShKiRiGZ5FqbGUWe5DQBognxKMmQ+Akj/KG2MaWUD9MqD9791SyV+Bru3VwiIAZoATt/YWfCAcpX+7s/f6yqeHlrhVvuHmox8tFbmqXR2IzQBlOs/nkuAc4Tzn25SJETTE+/tb4s09MjZ10ryucIWfmjM6QCnB7qgnAP9/J2ZWUIVBjvvjMvYi/vLr456+PWHDfwDPX21SqPPyhnROEXyp35DA4Sw9iUUwTA7vGHjUrv0LMAPb/VPcWLsfONiZnDGQOyMJJWMLBQhGiSbqK3dYJQ72/jHOzE6T5LowF7TdF1jMh4ykgZqiieDeNNeu3Sxwgmqdbx7PQv0dMc62Rq9qVVKjCjbSlShVU4Dr/f8uxXvlQohQPZwu4MhU8nJKPnk8dXpSZ0pFCmhIk3Dj63KW13ocIYpo3gCNFOYSTt41N/S3+zqDKSSSqjhJ0/folemqgAUAwOxj4gpyzANt9zTX80vrZUZKpVJ6+Hmytp0p11QEtEtwX8BGMnVBjps360AAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 9,
+      "collar": [
+        97,
+        103,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAoCAAAAABYnrw8AAAFSElEQVQ4ESXBS2xcVxkA4P8/r3vnzsOe8dgzY3tm7DiOjeOkIm2DKYlQKgoLkNjCuhsWSFXXXXRbJBZISK1gAQjEAqRKrIiCWlSBKXUS11USp07sXo/Hdjz2eB537ty5z3MOSfk+tOGFxN73+3uHTsCnWUjafmaWXSj6xdUZBv+HNjznHTT3htTfPQ0xnYlCUa3WRNwdsvmlSxS+hjYABDt74cnJ6fgU6R71Azm2ZPCZutXd7MzU1hYovIA2gG//u9hN+nxKPnvSi/xk1hylSSpbHG+NZmtX5+AFtGG4PWx4ZeYKHT5qtGKZnnA0LxfyU9XxO2L2witpeA5t+aCZjGjhsF2Ug87gWUtxHrBK3PN5eXXxOFOsXzMBAO3BHdIJwsSmyMYeeckItIZU5AHJlibz015m9loNANB+8N9ej46sE6tZ7jcpUJ7K5i2/1zvzRGHOzML0jesAgE//vp5Hu3p2KEdWUp/LjmezBsfE6+yvN9TUDPeXv3cDAPCz259num7qRAdQW/1OGQlIpZSOg8H+xj1VTg+uv3ELAHD9j1+gx0aJKVZeq1SynlTPgdZJ1Olt/DPJRBffvAUAuPG7DY/ESs2/dLlk5bJuopXWAApVz+l8aCds5WdrAICf/vb+CWe68OPaeNowaYyg4Gvo9YOPHoTeS+9OAgCu/+ZeC8cnb6yYKZMLRQkAEACFEPb9p5uyPfa+AAC8+/s7/Ux18lYJqbAYJZQAImp1etIxy87OsQ+/FACA23/9g75Qsl4uUYgYJYU0IGgY3dmUXBXW+H0f3xEAgPYnvxivTxUu5gb3u4zwpcsWB4jOG9kc85tyfveUvMUBAG37PaNcXZgYbGYXLSUBuSESPxIcUcWhDHbjNzkAoO1+0J9cXGYtKAkSx6FUlCWhFKHjYsEg/PTsJwYAoB3/bS+/WtMSkDgjOhYm3Ah82v3H42/Mt163WHDwoxwAoK0f/yu3UlRSHT22/lJ9dTk1keqOjI0LO5dnjrIKyPalSwUAtKH7MZ8rSIh2K5N3iykBBcPxqaSogahEk68q8G0EtGHwEa/lYyQ0CiBkaT8lojAEggJRyoS3Pl98Iw1oJ1+NTqcmAkIAkCBGsRB86DMLkdBwKPk25zezgHawubucygZoGpwkyvcMQ5iBFyU5RjEexPyLSbKWAbT9rUMzVQ9BmAbR3inPD2lx3zHd0oRA31f8y2l2NQVoh1vuAVsLE0ZNHnc12W9bhXOYmdOOxeNEWXYdVwigney0B/GS9Cly7pA8un2l01kTSSscA6XTe5n8NQC04Vlj2J83HEIRe1UDtNJEgdLUCTIy1tbhHFsBiTZ4O05kTjhIiHSXWNsNpJKYNM+urmo/QPCmypVoG2/XzYOj1S8zQ4oEg/2tH1ZyKeoPog/Wf12JPJ+67muT7Udt/JP6JrXdozpBxqj58L2Xx2ncfeZJ9+bPZeT5PL6SbT64HOOn58evZo4ao7ri1DD0r27ziXFmwLHx9kXpu7Eu1Q7ixeoGri81tmarwWcVyghN0/P344smKtKe+b5InAFzF3aurDJs4tY0nt+Lpnud+VgQk5PGpkhzCqKeJ+F56DSLl24CQ4kHBmjrdP/u06sLSjBOVL9rCIpJ3lTOoPPkyvxCHgginkmiKIkbH3tjdcEpg6gdICa5KRK5ra1XVuVcWhMisQUkEeC3I+/PxvU8EkHcoaaptErk/idjP82aJaIYUXiMNBYanZ58uNNaXshRYQAmSZyoh+vXU9/NcYsmlEV4QEREqdZO3Huy+5/Fb1UNSrVMpLQ/LP2gsJjWJoaCDf4HroiqP7HKXSgAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 10,
+      "collar": [
+        97,
+        113,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFW0lEQVQ4ES3By29cVx0A4N/vnHPvnTt33tczntgdv+qkdh6mSVCxSlNapKqoAjalOzZ9qAskhJBYsGDFH8ACFiwqkCq2IJAq2PQl0oCaqCWNbRJ7Jp44M56Mx7HncWfu87yYAN+HTQCItw5jwvp7DwY8l7e8CausL9PJYzm7tpaD/8MmQFLfDtv9xLBM7yjUMinMupWqbQ2+0OfXLuThf7AJye6DqJ05PpxbMbvtfs93qhxWctpKj1q51QsbJvwXNsX2Yf/YlUFYIuOH+1LIohIuPzFn15aC3dzCxjqBJ7DZ3YIOVvXYC5Jo0O1xkibWZGLMZfK12cGDRfelKjyBu7d8HUfy0XAkq61hHPo6Y404lQm6lfy8lSyUr6VhCj+930FoBAQOMsa24khpTnMjmiTKKVdo1UsvveHCFL73YO9MEBcap9LoyJJbLLuFDIWwU99vJe5ycZxaeHsOpvDXeyfk4Qzeo8D0C+tuymIEEWTYPdj6qu9WOV59swZT+IvG4+Q0Nw5p5tkL6xkA0IgAWkQnh80PgjTDaz+egyn86Z0+eCjRefnyjJuPQq01EhBShr3+jRuS0R+848IUvntrxAUzy5tXM04xO0pAa0SlpJTe6cFfkonxk++nYQrf+mysIHfu2qJDLUdLAK1BK61AhkPvZv+R97PXEKbwR3/vQ75y6UWbEcNUCKA1aq1RTE6Ader99lvfgyfwlx/0ytXMygsGUBORaq1RA3h3trph9tVqo9N75bvwBP7+/f5CyaldJfIojrmzlEEAFd+uF93MqPf1uDG69B0CU3jjN6fl0vxSIfrs1KZgLs3bFMEPslmqoS/T9dPFlylM4Z0/7Jfc8yV1Xy6mNY84NQ0CQjs0QQaKeM0zzzOYwsaH1wvljVQcOMyiIgw0M02ZwPAfRzPulTKq+8VvmDCFzb0/O2fWUGmSPL47nF0uWlZpGEU3iw9f77O0pVrD9XUDALDp/dEsrCoN3X/P7By+ActoFQfc5mZgG8i5OEwKtQUAwCb/mKeWlCKTVDr0GbMUpiNgmlPGFPBovM03v0YBsHm67VurUhJQXKBBJCobBGMmQSmTJI4/fLbwHAPA5k5Cx4tCUMoYqDiSTDl0QoVtUZIEsYi2z2UvMgDc3b5dc6tCGGlDq2QQZoGkaF/0Um7aBD9UZL/qniUAuHfXo72rWlGTEB4fRmysc6l7cXmGOKaRcMm6+doCAGCzMYxP1jMRpUqKiZ+uP3LAxOz51LCfMjQi76lvngEAbB63OmVrziMoZDwppGJfmGinqJIHzNbATgrDK1UAwGZS98f6/Eigjid6nhDFBeegJIocxsJsXB5csYG3salbJ1WPiFgrHrHUEAgwyyHBR913Cr7Pza3qxZocflHBu6nkK0f1Z0LUiMl7G687wOSXO+O9tTdV6AniX8769/Kt5/B3y4veQXt0OSSEGeafPknLWEkP1FM/r6lRAGFt/njn7MonF3Hn09VVenS7wgAN2wh/9a/1TAKWcbT2Q4N7EcYbR63NOfnRIrbxb+a5YrdRAWqkDXL0vltCLRXfnINgLL2iT75VUsbniC3X326bs924hCnTAt3aZ0iAZGqWGAf+zfnNFdeRtN3ATpazeH/3pL20TGxigHg8YQAxrVF/FNSfyT6PRi4y1Md4CgoUjOq9fz69ZlCDgteNQNnzjhyNb62+NHzaVtnAZG30AsSYDMfWl3czFzPIKPBEGiki4sF1+dpCvGhJOyQWwePIYDFEsRhtPbp36ULeMBhqLYUY/DX49qV5kxLJYkoFdmKbcg2xFJ8XfputnHvGIQhKQu9678WzT83aiRQoKEz+A/GY0Ou997bRAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 11,
+      "collar": [
+        98,
+        116,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAnCAAAAACpyA7pAAAFH0lEQVQ4ES3BTWwcVx0A8P//vXnzsTuz3l12vUtsJ97Nhxwnim0SJ4QmVIgICmcOCCF66KECVarUAxLixAkOHJB6r4QQ4kgleqnKoXw0gaSJG9tp4tidZP21Xtv74d2dmZ15896fbcXvhz6MNTfadnN1NwCjkO30svX6pKP3hqXZmw78H/oAaWOttc/jJCMPDhWFmfNeftYT0WbjzLcuZxG+gj6MnvhBkzryUmV/v73fg2LKZwpcMKN5sjB3LQ9fQV9vPukl1fSFMavXtjpSCsYzg6A0P50XR91abX4CvoR+69Fuo1JuChf6x439AJkj2nHeFl75wuTL7pUr5wSM4cZKR0cnvZ4ceOnhcBTE3BlGjGKRy+Unqpwt3ijCGP7nYcfodqLBi+zUyy+IW6abBY6DXl9Z5SlPsLnXKjCG79/dqB5FLXOvpA5y9elSvuTZHIYHW4+fyWJdyYUf1WAM//AJyjj2na6dn/n2WY8xzhC0HvX2/vuxqmB47Y1zMIa/emQcFwc7Ir26NFX3lCRAYKhU0m99eE/AaPmdOozh68/lcS7A4uIdT+SdKCEihkCk4+723x9ouPrrMzCGP10fxEpcWrhc5cImqQk0IgFqFbQ+f3+kX/llGcbwJ/ci5Gd/MOs6psEUEWhCAAJQ8vjF3WHr+ttFGMOffQS54vSdGW5YgtOXgAB0v9OW5Xi1t1d/swRj+Jv37NNu5vYFQEHMMmWqgUDfu9sBqHxX7u5O/rgEY/iX3xaqVm75dPLs6QDM+lUPNcijNbfkYmN0qft58YcFGMN//k4U7dp5d3V9riBSymYdrkaBxQAMEXF6ht/3YAyfvLdbnPiGnbyYcoEUERdMxYr4cd+p2mR0Dr+XhTH84h8flU5dhCQ1hE5i0xCmCcOE1j+0Xhledzltv+ohAKDf+HNu+qwmTFb2ffNWPedmRUv2kxAWeooBf3xlsoIA6A//KKo1gNFLa8q3J4VnWvYhuSMZawtJpocGv+kAoB/9ySnUADQTiqVWRimbnxDZSEQqlurh4PSdPABubrVCqmlEZMw0jSTk5HaVYWQUkQoj9ukkvzUBgGsrjbquSDAdYXBM+ikznWgok0IGIAli/tidXHABcO3p43L+65osz1Ra9SLNtC6s6pzr5jAJFfO9iYtZANzYCoPWEio0GVA4ggdSSKtz/gIPuJMmZOzb7rwDgP5uK2y+OlSKMYwGRXO3wyyeKwBLOjkYcaMDYtkEQD/Y7B/OZUYaUB5li4oBMGSQ8nhY1H0y+zPRHAdAXz8/Ce1yrEmNBhOZ0TBRGgy7/6h6S+i+Yr3KnAPJEfrQfVppZ5Ui0nJ7bXbZy7pJGK6/+4vFNB2oQC5Nq/3n2/gwR6uDVqGsiHM4fNeYkxm52w0Hy29BKvvUvllNN06ggh+ES+mO37sYIzMZ++z3kWubnOn22zfSJO5ReoetjG5vlvHfB73FvPwUbUDTZOyv/1pyDA2jvZ+LNA3C7rzVOlVzHxp4t7b1tHKuuzJFzHA4BfdQAyh96nKs45Net1BZzHOjsYWbOePkfocF0UUUwjbUoIWaQH4tSzI+eObNvcZTG/TH2NZMB+n288+Mm45tWZg2j2Qq3WlTp631G2eKRVPZxLbxJEEY2rpx8Dd1rWZYHON2J7XKhobm/dzt+bytpUkI2CbNQoM1hzv3d2aWC4IhpKkm0tuffGfwzVnuUGxoZHisASKGsj94sPPB9SvncpwoVSp5uaJfP1zKgwORIZH9D+AytvDCaTSAAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 12,
+      "collar": [
+        98,
+        122,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFQ0lEQVQ4ETXBzW+bdx0A8O/397z6PY7jl9SukzQv3tKObW3TdkOo1RjTDmjSjiAOTBx22R/AAQkhLoMLJxBIk7hwQxpClSY4IA0om4AwlLQpqWs/TZzEiZ3E9hP7ef29fMEFPh904LmDZ/6+czqR5ay46Am7MpPJ5atLlxj8HzoAQEHv2c5g1BlLYZbFSJQayxnmt9NXl2om/A86ALLrdNlRs5j2hudnE4WrRczVc7mTrXL9hRUL/gsdELvtcE/CxdX84dZ54IapqrArQNlSMMzVX2ho8Bw68uFOksc0HpYSnx25sTKSMpUa8bn1xiw+pYX1RXgOn3aedJM4VpRSB53DEVd2mtOFXszpuUpuZpBdeM2EKdz+4nyiPY0uuWNjOPRcn9DkgkgAJauLVEhf2liCKfz9lvbkfCitnrjsnCcsMzlrm7rwR/2hpzdqw9ny26/AFH7kDI6KPW8UKPKX12r5dMLQkftnR4c7+/bLLta+dR2m8Gefn9j2Pp1zq371a1lgQCBJiuhs2P/LPwpMq3/nLkzhD/++b8BAD7TbN+YbRiiIFChJ0nP9418Nwap98FWYwh88aIKQSVx9ZyZdMTxFBAqUUtz3oj84B7zwvbswhT/63Z7iYvX1hZKeSAplICkiIKV4GLd3uj35/a/AFP7i4xY37FtvaTozNTJ0VAroP0AJMdlqT9z378EUfvKTVqqar71OoBlWygIZEZGUZ3v9cGYj2Oy5774BU/j5h/9arGRmbioKx9KaLzGuQEa7m7HJohev9nYG996EKXz0083lYqpWF63tWEHuzhIyUqPzVN6myWlOb+7dugdT+PT+b9aK1brZa63MkIzQMHUW+Sxta1zEkl08fPU1mELn8UeXSy9mwLUTyGQwkbat4tCi7X6muspk2F69AVPoDH+ZrjQQkYHbnFRTmEmLiYi/aOE3OoUF4Xftl0oMANCJfxvONkiDya7+YPimtWyncaACnvLKFlDsH88YjSwAoCMf9DOrgOx0pnDm5UYJSGoupr3QMC1NRcGknbpdBQB0hq3gYp0Yk8RJgKnAsMfczGiMkYzCMNgpvLwEAOg87OXiCoBhIBLwSCo9GfIQiyah8oM4dC7PLwMAOtu95vUyKd3WkYmLwCYj4UViYs7aCJNQid3VuSsAgE67263WYwLD1IV/rLOR1ujsBKtllbV4JAiaK3MLAIDOcUfX8oIDmBAME9wZ6XlX5deSE89GhYiH5ZUCAKATtuKwjAGRpk6TWcWViDBhMlCnugHIpCFv6ACEjnwWu9lEyBWG4zldNxlJwTmHQGWVAKPzKl4BkG104LSXGyVCoYj7uhaFhLppkf+p+54uQmU0ry+mKNrr458vicf5OCQpGBN7v/7St03C+Hh/9Ke7X1ZRwI3ojg29YZDH+3Ld7+5mS0Ix0xI/bta9UPIwEBvfZRT4StSvhEf+xmCCg0/0V1inVYuAWQnjyYfuXC6lY7/93jtceJ4W3rrYz72Uck/Q9z+9WCx0znJKN5OG+df711IkuNj7ZkGEY1+lQ7lRB5A7OAnEwclIOMsZzbJtTW32ECRExZsUeWPeTFauLVo6wmMccE7sdPvR6HbeSGomBXtBLA2tPCv9yXCzcm95UEzqSnPxBARHeXC282zjsmHoTLp9T5FWT8tw+LfcnVrJM9IoNQ27KCXSgeH/sb+wbjAGODmlRDqh1PCf1srcWj4mnQUG4qEmCXCs8eMnLbFRIkJNIwIJZx+b785b8zYpwHGCsJVAhRBpMnjk/nzh5lpKAWOA7Pyzra9fq1kpUyCqUUb+G0SL+h0hL7E1AAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 13,
+      "collar": [
+        99,
+        114,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFTUlEQVQ4EQ3BS4zcdR0A8O/39/w/ZufZ2Xnu1m53W6RbKI+2YFEL2B6AGGO4IYmJQUg8mHDipIkXTxw0xHjSBONF49WDxKhRwcSWWChQF7a77bCPmU5n5z8z//n/5/eEzwd/eXdcD+Z5Q+jtrf5YG14z02qY2Ha7y2Uw3F06e/44AQD8+V61nFhPMT28Px7M5r7kfHWURjE4Um03+FHn4c0SAOAvcjKdZX2sq8Px0UwbFQjIUkeIkKLRFHV29MBjGwwAX2MyoWnPn8hvzJxFTiW3ylu1WDgW1jpxeR5+/VIAgN8tqDRLBS/c7YtipVYulyOGZjEZfL5z4KJOpzhWl78TA+C32b4ySdFoWD29UiuEAScI3qlpf/v61qKwurwPT39vCQBfoD2rRiSubTxxXDKC1AGFLy2m93rXr6mwNImuvFIEwOdVj81nx55eqzdKYm6JR0AkAD4/GiV/ew8JlC7/qASA50waKf7NiyUplmSqEQEQkQDYdKTvvD2xWH3m1SIAdj2pfOX44xXBQYJG9AiISNDjYqzVH3uzcfXZV5YAsCmjM0/V44AQ7gHAAyAQRILepbm/tpPvqmd+UADAtWq8+WQQUEYF99Z7DwAEgdo8nbP4849m98YXX44B8ImSOHkxpEREQUi01s5bQpDc/nj/fl577MRnB8N088UIAJ+Ton6+wMn8SEtilhvEgad+769jWcZx8mSrd5itvRAB4ItCnlgP80/vasLQrT1UpAB2uq/LYUyzvXkr3Zl3r0YA+FJUOVvQN/earQitE3EUIckSiJwQxihjYXfc+FYEgD8srHXoYHulHRHQC2N5gbtsDhGMkzAixvNR79iVCABfr6xHMLHFIHRzK2xO48CkOahb17NleGQFeL5bvBIB4BvNjjRAfL6/fSAe6pZERM107gY3R+sP3sKvSgd39KUuA/xZrcXQk+GHLv3w1MXxA2Um9FFuiNe0iM54Tfdmj5TagG9GTY7U3g433e16bcgpkTDUgciUQobUaztfYHEzxp90lwVwSKXUhCD3BoUY5TICi15b7Y3Wnx0+eq6Ob0FXAuPEE8LQ2S/xaKIyH4cM0GYLZdT7cvlCG391TEhPpKTIqXOZ8hajudXal0JkkM9y5f/bKpzp4E/PO+aAR4wh+kkaMkXjJLczFhUCQnSaaXKtW1tt4VuiGjiPgWQA6RBpMqnUBtPEPxzogINVytOb3XJzGX+7u161zlPJQA9Zof+xqgpNw9ppHGaSeGeQ9orlbgV/PVo9ZjQgpXbsOmw2sCyLMCxJXBwGoTOakcSUNyW+nVVLLvcEIUtqNWO1Q8o9CGBqP4zMQnFjo3gD8M9al/1CU++SRStG74zJM2R2ItOwxfRcyVFUWKkBvrOUAM8MWFCGmpkVBSErYdn84zfRayWnUhXe5mc3APDvErZW5tYDEkz+NHv21BK39/sy/df7Lz1lvJ5qNjyzxgDwxsC/e8E6RxhQ8rt32tRYlRqS5Rd+HDifTUjSfJSB3sJtN9lZFAwipYQdvrkbFCMZSrZ77+WrzrtJioOrVT/+JMdthPkNjoiEU0r/8wexHhBqyeHs+yvam/v2oP4N3/uoeQH/0gnt9n7RUMoERf/uJw3OOEVfPMuczSZJ/5K8M3jwHMffQ7eZ3SCB5ZwzoHB3ioQzCnGFOJUme8dHWft82wo82NoTBX8njD0XjKHPx8aDNr5Z9mqh35uzxtdW685zHC5m/f9Psv7yyZhxRtHcG+UOw0bJ2UX+wa2N7um6Psm0xaPchLN/76h/nnq8JRhFYpMZhhHVVqv/fbpx2VVj20FrvgDVXrnTfceeSAAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 14,
+      "collar": [
+        98,
+        116,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFRUlEQVQ4EQ3BS2xcVxkA4P8/j/uaOy9n7OvEM7Ezk9ix2zi2KqqqUColVEJCrVRKFEBClaquEPtKrBAbBOxZVOomi27YIPFYVXRDREPUEgSExImdOIknTebhmblzX+eec37yffibkVnU9+P2KXvvwRjzCTvBAdy8ILG0rYbh+WB9TcAL+OuvV5gej3qU7f1vWCIFdZqzQrutxbW2Y5KytXB+GV7AX8qFZKgrLD/qJ+OxpVplkklO8kS94vkiFNTprnsAgB+Fo0ns8sy9PeRWWeBQENOWiGFja7EvxEvd3UUAwPf5TE31M+k/VSClcKqBI0WZDI4TI9rn2BBqu99ZBQD8sZON1WAUilF9o9fwnMDlzJTZs0f7B2nQqZeZ3Pl+DwDwSmV0lM9NyJYun68REAESGZVMR3s3jsMWppVvXOkCAF6qPJwaKza6F1cdJCJEy8CqLC/i29efO6Tbr727DgC4JaeaNTrb7ajKCYmQISAZlef58Y2/Z5qiN66eAwBc5YZ2doNmveYgGgYAiAzR5lmWHvxlWsb+Wx90AABXwV28spZDNUSyRPAC48jQFEkyuX7PPZ6+/WEDAHCtGUVvRUp7ARpLCACInDFb5EVR9L9Q5ejyT0IAwAvdVuuVljZBlYMqOFhEYnC815+aU13+730zf/VHAQDg5eXF6HyFs7JQurZiCInAPP/bnZJRfOGb6b9G2cX3AgDAd1pRZ8WfffmwMDx68zQHjjbtP5Y1X3zdX6s9uVdsvuMDAL4btbthdn0WLTiIzSVHcFCzhIc+s9ks5+Wd+Nx3fQDAq9HmEj+cbtSltZaAc6aL1HruYOo0mDLi2YNzl30AwPfbL7s6D6QQxlDJXYa6KDh9fss7Y3cii/ruyps+AOCHZ3u8RHD5aJB5UVU4QqcK7/aP4Oo/+Q4CHjS/FQAA/my9QwaE2qtdy7c7FxakZ2bKOS6P4tedzNcE/ax3NgTAj063LZK63976A7w2qDdVCCPmeBPySuFCWdJzFaWvCsBftNrcMgsNA0TMz5V0JsSZa8Eicq3tSKngpQXAn0c9JC4sIWOEjo5lNY+ldTzJiKwqaXifNroR4KfpqiYhuUCBpEqe6IqNmeWe70pI54bGd9e83hLgH6FSlsKTnAFillcTHWQTa6Hiez5LMmPT/7arZxcAPwmXiwJdKbkBGMRsLE+KO4e1U7XQl6zUZM1hw98IAa8lG5QiCiGtjSfFUZ9HzpP0wtlS+wLQoIGJI7d8wI/1mWAGCByxyEIxGWqt3UaLw1x53JLFcurWdwDw47zXGBtuEbUKKtoaAMs4EpYj17GaMHVocR0APx2ePjkoEa3N8AQwUErlhYJKEyZVZhSwQS9ejQDwsyfByixDApuzCg0y9JBVQN2+deZStSwKK//T7G5KsPhnX2tMmGVo7PzL2iuBdLz0cH742fcuYZklxPe2ejXIDvD33Hm0lhJjiGzwW79zPEOWzQzf/OmSVUmCpbPtwvzmY7y1N5hsFwCMo8BP/kTcd7gLRr33Q05JlmK6uWjH+w9ex/0yPshDQuSc8ce/GyxFgcP1bPLBRauTNM9wV/af9MYN/KqOg6+aDglkguDGXztLDhcmp7drlM+T4ulGZ3+wu34jx1/tnGb3DtvCcuSI6lbRQHQsNDaB5nHxqLK5l75xUh7cx2ujyjJ/lkcOcsYBkiFjjEsdniQ1Toc3e5J9u2399HN8eDyLn7LYdjx0gEM5TDykDHpVnUxGN/2N5qmutK74Ag+Lij34x6NZ++WQM2CQP09K4UV1Umpwc/yDdry8AMZzhv8HBL25X9zNIZEAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 15,
+      "collar": [
+        97,
+        105,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFTklEQVQ4EQ3By29c1RkA8O8759yZe+fpmbkez3j8mtjYEwebIKVQwiIhvCSqinRTxIIu2HbRbtr/gC1SF92ULpBYoCqLClpQiyohUoR4BxyHJHaY+Dmxh/E8PHPn3nteH/n98N79O8wMwBzlJ6Xc2RlqrRM+BKHIFSaK/njHzNbmV5IAePPzk+HxtK873Jr9w67WmgrOcJQqZvxSNpuhg359cn4RAD+6Kdtiob83zBj706AfDFXKVyNnIjnWTGTLyxO9cW1mPQX4dhCfms6JjmQp7ozagQHHA+QQhpq8M7V0JTcy9fNzgH/bGVI/MKkHp0vNA2k454lkuuCN+t1RpPwFPy+ynfmn1wH/eOyb3bQMd7B0BwrT1YzrpXP5xLh7sL/XGnC/VmCjhctPungVU6MjTB110tY9f3Yq5zhCME42Hp60frxxAH6N5PSVZ/P40nHFtmIby+zSM/UkMk7IEdEoFfZ6967vi6nE+Mxzv87gxeNp21LkZRuXFgQxIIYG0VjQOhqcbFw/5Y5ZffHlDK6dJG2I+dUzi/M5AAuEZC0REBkV94/+vyEJl19/VmCjR5blVp/3vWwKwABYS8YwskRKjbvNz1oh1N9YAayPkfnTj/0yY1yXERKR0YQaMArGysMH3/8wCGb/MgU4K53SdOnsLxziHgIKsFaTNdHe5v6IFi7kb37ViSpvlAGnRLFazq+so9p7EEpcaqQQrR4ffn9szPi0dMW7vhdX/+wDNqBaquZW6uEX35FAMb826TGmBkPL0FCvCY/vbgT+733Ay7LiT83PeN+0G2WGBMAchiaQpBgSt0HCbhzkXy8BvtKbKs2c8+ResWjAKMsYcwgiaRi3nCRAYueW+7si4J/uVjMriyA1xxTFUgF3uKBIm+7mSeG8j8T739lXS4B//99k9uxMTBbw/nazeLHAk1yginvdr72rt/iyZ9VG8JsS4PvvZXPnJhVptsXkOy/MFbyEi0xKM/fW6R/ie4W8pruty7MufvJvkV0uKrLt4VNfXnut0bEeuiYWXu6OrjhkQOGPW5cKZfz2v0lRLWiEccrRowRPgFUeEdlkXo6RGErcitYGdfz4XgSTBSM40wAMtICAUUaSx4UxloNVcNjdXT6P/7JmvzKhHIeRAQSUGriTDnRaJJglraW2J5vZ/Cpeu7GQgaLiSQcVOGRk4ORdDBVwRyQwDI1k3RurdhHf3U7O8oxhIpkEskyPh85pWdwqs4KLDqjQKN7/opGbx3cH5nC1FAnmJB2w1kbtwaczjY/qtYYHYJUyGuPtzEwN/3Hk3l6dDwQKzhlYptt7QX5muzqdZmC1VtqC7MtqHf/ZC9uVxYAxjoDIGBBlhCRCekhpqZXo9SbFGn562MuakgKODJChYMi5OskmkcBapWJteC+dG6/h5qb2Tn0ChgjIhAAE3bPOhDDMkJaxBNO60Mqs4tZWvxgKxzIkZEIwBGi13OPKkgNERkaSgluPuOdK2Bx8W07szCICIneAAQb/uT6061dnEcmoMMZOZ72WF9i03btx80KOgCFnDEB89tc2stJvrwgAiMOYWouPuADYBArC3XhOA3IOiOBce4uMSb56lXM0caSi3hNTAIBNeCi8WZPIkCMgiE/eRN8OXv6VI0DKSPX5xRQA4DaHh1rdQswZQ0TC7jvDOYwfW0pyI+PI7F84gxQf4YdzKQBQG4ksMYbIyKq79zUv1YouKhXJ9sQTXnjcivCD7rKPAJ3b7gQTDBBsfNQjztyySzqSP4WXCp2tcfVRPLwzlEsZQb1dTJNAJJKdI61NpZYwOjztP8732+WVmvszfCnj0mZ5yAAAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 16,
+      "collar": [
+        97,
+        99,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFLklEQVQ4ER3By29cZxkH4N/7ft+ZM2eutmc8dp3xNb7WDonTJllUkaIugEWhqBUSWcMCkIrEpkKsgvgHEBIbUBcIiQWrLFhwUWEBiBBuImlSpwmTOPE443hsz4zncs75Li8Jz0O3H3Q+SWaC7unk1OF+s2fibjI+Lr3URbOrc4cP45nV6sUJAPRR0tmZrR6dTBR88uSzpvGOx9RwEFamasXCGFqdem1xNQvQj3V/UOkcKWuiuHXUORz4qJgMw4IeGgrn5xdOh/WJtQWAPhq1TuU4ln1aajcSnyaGWVTgRk6p7NJyVIpxZvZ8EfThYT9M8qOT9lj44ESEdVAIc0Xf6/Tj1OfmFirdw+qblxdBX40rQ+ZOs1/s90qz5UymNJHPhjLotF882x3o2mruRG98cQ30FVM4GAsOdk0hql7dCJ2wFqWcd4Nu687tXm6pEkf1ty+BPpfJvqjmm0eTb9QX14LYOmEmKO9NOjj621+Py9WRXX7/GmheYxRGw+K1NwpjRaSJCDMTEcSMBs3bt4f5JKl/cA00qeC5PLF9dZxzoU8MIKwZTOLssPPkjzvO+c1vXgGNB4TiytbrtYiD0KXiIcRaARCT9o7vftw1bvs7G6AqRdX57fliIeBACYQ8BJqJfBJb32//4z/xYPNGBVTN1F+buVihXAivoDXgHZNCt/H0GMtz5umtg/7SD0qgenmxPHmpyLmDex2owsashoDc7r1W6mN1bqt3Z6e/8GEB9Pprk1Ht4njm0e/7kdbRynpRETBoqpLy8fP9hdrev3ozH0Sgq9P57Nm1/N6fplcjEgRaB0TOOkXiFfU65dGd1tTXs6B3xqPShRrdzS5mvU8NK8WAM9YHCsTWOnncqF0PQddLenYzkDgIshmfxF4pgZXUhYf7faxXvfijT6fezYC+kdPrZ0Dk1eBJMzpbU6y8t45azz6rLu4urTgZ3K99CaDvJdFWmUG+uTv98eqczJUYNkUyHPvh2Hf5n8uRST8tvx0q+tFefjPPTN3HF3I37LclnOQgHkkmo2/FW4VBIInfceeqVfrl3dx6nhUNzJL/Q+/z+SEHkhqrxWbEsiJj3V6xONqiX+z6czlWigmkNCwE1oowvCfF8EbS031Xu0A3k6drEXQAwDIr9s5mbBJAEdiLt0bsyZ9z5y/QtzamJgAKQxCBrCQuk0tiaCIN9nFiHO23gspl+n5+9owFZXLsCQ5yylFeDk5LBWKGHcXWq6cuwmX6qR2sZR3pjCYLsDnJ74xXPzGltYKIjKx1Vj07npU36ebJ7sp0goAVBIrtc3cvV30eVFfzYo2xzgi3Wqtynn77qFOfHznNBGJSlBoDL1QOSZxJjTXEj+08b9LNF+w2hlYUFBST0iBAkcCLdWmaep/ZqfrSRfpVOe7MutQz8UvEBDVs00zWizhnTOLAg6nmUp1+o2xCxQQgKCYGSXzAPbUckRdnbGrC9nE9fzakvx+UsTedEkBQJGTTW/+daBeunNUk3hmTZB+a7TNZ0KODtv73dtYRgYjEx82fPCDUr7+VJYgzJg16y5MEUMP1ew+rJUPEAMEkv/v5iHX47nslkDiTGu03MgCoAUj3RWCIGATv5dc/I2L+8tciReLMCOnkAgGgBgC/C+OJFMh7at84WRlrfuFaoOF9PIzalwp4iRp4qbtTSVyGmCBW/+X+ZCDb05rgXB9H6wt4hRp4yTf2i6IyioRcctwznK2UNLwbjU6LVwK8Qg28Yu8/H6MoUEISH0C7UaXC3iXHXbw1hf/7Hx01sYl6Efh0AAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 17,
+      "collar": [
+        98,
+        104,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAnCAAAAACpyA7pAAAE90lEQVQ4ESXBS2wcZx0A8P9jHjs74/Ha3s0+kl2TOOu4sRthGkJoVdEm6gkkDjwEiBNqpbZIlZBQhQQHDjwkOMMBJDgghIBDkXhcEJdwSiVEKQ0OcbKtk43t2Lte73p2dma+7/99JOX3wx8NkqazL/Vw/HC/P0y5FKjYmYz9xtlOozK9nW88vcwAgL/qj+NBHkezdDQ82h3nXujjOPdqFZK41XYH8fmVBgHg9w3MH6ZDKA2HgyQrchu7Rzl7DhqstcOqB621DQ8AX4uPD+34eL5yfyBiTWFiMyOPVaFhqRGXRHdWr7QB8JXJiNIU50ePjBMEjls94xOTOtztH2iv3gqH4er1SwD45dFkrj9b8g+c1c5S5AZzPiEaPR482O7teu3qCDY/uwGAnxsdl3eTuLn4/LoLqAGA0KDN0pPhzo2duDYNLn+pC4DXDzJ7zBub3RXfiLWG8DFrJZsl2b/+OPNU9cobVQBcH2e0cPZqfXHJs2IAAREJrOg8VQd/2p6apWffWALAVi7nn2stBkHF1RbIEiAigNa6UMnbt+8fLbzw+gIA1iPv6sc9J4gCD401CIBkAdWsAMr+u3N0x1x7OQbAS1Veu+S6ZRiJF9XIMFpr1O7W3iw8tzrpHRwML38tAsDPzEF7g/3RjQ+Agxc/WiJGyR7cHHo8nj317NG9/enqVyIA/Grorra4f2N+payl0vQdRpkmXHbQHNzq1O9vZ+3PRwD4ann+6eDwveWua7QxAC6izqxjgdBOTmr5u5Mzn44A8BtRZ0XteS0joI0FQrQ2Nw77jsnSIgj+02+/FALgN5fWYiEWskoMGWIknRec/Lt//lzgONH+O2deKgPgd06t+EgGk4d7x83Tc67nsEzV5NF702s0vuhRdrNxPQDA7zaWyUFJ96p/HT/ncitwPEmmvv+Tu1+//PdaveCbwQtVAPxhpcPEst9sf7v/hU/uNJhLKs+Czj+OLoSTgnP+5+QTrSrijystZLbJQn27vzqnSKFvc0RyZZp7IAp2JvVTKyX8Xv20JdcaZM+WxC20dr0ZumDEEuSSweBd+dT5Cv6UOgZczxpjoRQayaXk5zmFhMroYqZk//167WIN/zCpiXhl11rDyCazUaj1NJuzwJLPROnD97tm8xT+gupWs19CixZBHTFHWw3EcmhFlBIth3eeKq0v4g9K61YROWiJrJvsTu927izaix/xjCgl2hSjrW6zG+G3vCtehk8AOpw9OtlbMw/xmZpIoZQyRmd3l7pnPfyZv1BOLX7IIRRG4swJyUqmRIngvpRPdwF/7blzqRABMJGHaNGCZp9QciVaC/cXsLEM+BuZj9KCEZEcdtDaZKCjMHZBRJSIoUFj8LEA8G82Kxc5EiKzg6hmtxKVrbdDtMZqZaz5oF7pAuDvO/dOQcoIxEwk2dZfQB8/fy1mRGsKgfTW5koAgDdOblfPJkAIzEh69tu3DMHmqzWH0YpS+PBCkwEAe/nJnYZYRCRkFPXLtxj0yptnGAkky+HRdYLHsAfw4LAiCMgEbOTPP+cwbb9ZZ0SrEzlursET2ANI3qlZImBCtPre78LWg+iLsUNGshN78OIcPIE9ALN99xxaYiKwMu5PtVM7XUYr2VSP2usMT2APALKt3WUEBiKwk4SL3G1GYNO0mPrPhPAh7MFj07fTZSFCBsp7GRbxhZItTrRKrs7D//0Pj/GHGKlz1QYAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 18,
+      "collar": [
+        98,
+        106,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFMElEQVQ4ERXBS2ycVxkG4O/9zvkvc/V4ZmyPx07cjJ2ba8epMalqApUQKqjqokIVQlRIQBfAAkRXSLAExBqxZIHYgcQCsSibthJIbUkRUhpX1Ll0GteJL/HYM+OZ+ee/nHM+nOfB76rHD6tBspcUppL9/ccdayZ06hdtNC6evzxfx/buUuN6kwh/yI7j3MiYaFY6h53j/sgUAuXSyHpzsyqdmCt/nrtw+RoRft3vykkEQnO0exRncWZ1PetlLEor7RWqC+f7hWevVwlv9uOgE4W9ifLd0zS1RDpXSWwg42HkglKt5DWMee7mPOENUqcHzHsT2aE/MV2rlEvFQLFy44NPP300KlbKRUcrLy8SXolnur2wf5yT8mZrMmTFYBDIxv3D++898St1l6y+ep1w82iuR8XOsDW18kKYZiIkmgkk6Wg4uP/2vj8hZv21TcLaSSFRXjbzUqMxFZphxuxElBK4eDQYffx2V1htvr5BmI9Jcal142pYyHluaBniwAqwLhoM++/ejVJ88Y0bhEkgKG58Ybocsi/GCJ1hKEBsPBimd/5ju9Haz1YI5bBcmn152gsVFEQyElFEGsxpHI3Tw/ejUW/55w1Cvd7MNb5aIk+TcV6gDIkF9ODBznFElxblo7YZnP/pDGHh3Eyh9nxeofPgMPXry7MszMp8dNs5E8dLa6dbp+OFHxYJq616qbIS8sN/j0se+5dbipgp6UlI4vYfTp37bGfU+gERXjw/XWjMq4M7zSsFsYlTzBArUAxiHT3JZ9uHC98hwqtztYnF4uiD5iqLyRLLCuyISHvWasCNsbs99y0ivD5dabQkG5R81s5FCXuKSBxynXvwJ2eVlf5W7TUifHeqsFy1JITBvdNSK688ZrIujd6jSxfen285k24Hr+QJ356trilHDvsns9vJ5VIxp3wemqx2658zv2jfWUJmHsVfqzK+2Vi8SEIY3t3gP568WTuoSg59zyt23r202esizezRoxfrE/iJLF1wgKJBDe3hjWpHi+Ih51M9EoJn49QOejPBFfzqaHFBSGmfM1a+IlHOBgPR8FLSyiZJYuWzu9e/jD/tqauGVKihhZiRBQnpJElKBRAyl45Tq7bC8vP40XNoWEIlhFMMlY5IQY+jUaXkBM6aLEH04SrW8ZvAP0eEyYCEFIMGorXqRghz5Bw5ZzKv96/1wir+8snRS7DaU6wUQ8Vdfz8tfzKRTV20YgVirY5vzTWu4s+do7V8Agazrxlx7+Sd5pXtXGFpyjnjQM544X1MXcJfu4OLQWoZzB4z4OLdaq4Xlj1LzjohZ3y3U5NlvHVI85wYUlDMUESAiVwYCJE4Z8UY//jkwvgq/qaT6FyWCjMUmIjE9npoFoRJyFljUi9Snl7CP6D2ZvyEwGBiIchxt8P1RkFBhGxqnEnqe0sN3N6rmCQYE8AgAeH0yQfb08+sNAtMJDbNpPP4YnlR48FRd7S/PhYGMZ2xO7f+3s83vv6lGQI5kyV0z9uoa0Kbhv29KhwDBJDYj3//ua/UC9+bVSCXxbF5cq1JRGgT0fHjQJQCCBBq/7KrC+nGj6c1yKaj9DTZLBAR2kQU/y9MQgVNgFD82w/rX7m19v2KBpnxUNrn1xURoU1ndnaLzmePmdjZrbf0swfr1wJFlA6i5NE3JkFEaNOZ5L8uL9pTHkNGu/2EpiZrAWCHfbezdkXTGbTpqd5tVTKB8jyiwdao6AuW8+TSbnqSu5kHnUGbnpL+O7mm8f2QkOzcG6HcegZkxoNjvlkFPfV/1JuXhTz2crAAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 19,
+      "collar": [
+        99,
+        104,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFK0lEQVQ4ER3BSWycZxkA4Hf5/mU8+4zHy9gTx5m2sRPaJI3qogqiEkCgKoUDohyQgjggxAUhUXFD4gASCNEDl1IOnKgQSBwQBwQSXCIhiFogJW3quJ7GWbzbmfH4377txeV58PeP3il3FOmMSR4ONseAdUkSCVuL3fZkza/f687WL08C4C+TYRkq++s8r4fjxw/2DUyYFCbKyhms9860h/nsxPy5MuAbGve39MEo6vp7x7o4tl4cKM6Mk3h6vlmvep5qnD8N+NP90V4a6x3V3d1OPIozQsoWVgTCqV49Uo1MLj75NOArM0cZZKNhBR6kYTgRctBqKpceHx0NExPUOp0Qxh974eOA19VOTtvHGGqa63XbEUb1QKzN08fb9z7comqfHLSvvQj45WKo0s2cquULV5sxeUEBFAdOjw/WbzwKOtNF1vzKpwE/Y/ajfKy7z0+e6TGhgxMi5AHteHz3zxtR3WLn61cBVw5TDqD64qWwVFYE3oMSAUJEVyTjt/6S6CJa+tbzgP3E0kJnYaWqVKDIe0AkRCLx3ubZzp/e1cfuzHevAE5Zbn3yVLMTKgoRRRBREQuAWGOL5B9/TfOs9+oVwHbc6H2uynEYsGImAUYiAH+8vZ1Fncqjv+24tPW9ZwC73WbrEw1RpWx3aKPZhZiIUfzWzbtHBhoXurcHqVPffgbwcrccX5oiNfjnITPXnj1fZmIp7u9GqJPV8RV7O9H8tQuAX2zG4fI0rN7pn6oCCMZRoMDnLiDv8fG/Z1u3dh196WnA65W4slzZeHhpyjtrEYg5dNoCIaPXqY12VnO6dg7wG9V4rm93yxUiNtpiyIq8NqLUYVYPxZNb24JrfcDvTNSfqFkHLuShwxApJgBtRP6zUarPn0LAg7v65R7g97m34MUZHO241Zm5dhQHDNqm64ejmU/d4kVx+fv2pSnEH0anJ8U5fbD57OaPXvj88VzMAVp70Hn/jfOv5m+fUsas6edma/iTUq8hTrJddW7z171XtptoyqRV3h69151Oc7DaD8Zny0v4WjzdciDeCZczFXryxQQdx5gjWuvZW41r9Zo9jz+HxZpFEfBOUCmFokHp0DkWFO8l17ARv9dfwT9sdutGWAREhGMPzkRaIER26B24VMOjvcVsCX/RDivGcRyid4TijyWuHZlU1UQAGNLE8s6Dy4cL+LPZZpR7LsUoJyAbxqrhDse6MwEevMutx+Swm5zGNx9OnsmEKGAgL5wc0dsdc39eFmZBnLbeu2A8qobz+Ks7nZXUMhIzILJLPri1XB2Ei3OxA2OsFx/t2LA9g68XjXmbIzETIYXkx2lMI2yzF2+N92JLu5Np+TT+VlQVUmGFpIhDAjC5tqVAQLyz3omEe2UfLeEf90b9icQTMapAMYLoLPHNyIF4b63zpEZl11jA30RHlUYmwIiBChDQFqNh0ZpWIt5ZZz25ojN8qoJv1uODTu4YCRUzoDbrf4+b/NQTKGJPON7en+/PIN580BnUqpqYCIlAsvHrN4LqzGdfVl6ctdrCuD3TAsC14WgtvZgTMyEgumL9x1sk1S9cL4l3xmgNajkEAByAGb3VU55JIQCKu/FaQcQvfbMkYLXOvJnsIwDgAMCv7nQ1MzEAefXuD2pLwX+vfjUUsEWWhYfPVeAEDgDg8c3J0IbMDCRofldMGrdylsCZLJVR6yJ8BAcA4O7cXrYYBUSAIg/vm1Kv3mIxOjHFwdUKfAQHcCL718aTNp5AYpRiLw8jR/PK6DyVzXNn4f/+ByUG0QgHDOIrAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 20,
+      "collar": [
+        96,
+        108,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFAElEQVQ4EQ3BS29cZxkH8Of/vO97zpwzF89MY08GT+waO3VqiVRFlFaEWyWEQK0E7WfgG1AJCcEHYNHLqmWBBBIbFiyKxIpFhcRFoECCGkckdjyxE8eZ8fgytzMz57yXB34//KwT7n6l8nzvqrPl4vTgNBstYi4TlxqXQ7NyvXO1Iff/u5NU8NMVe5T6fhVIjJv0jk8uhZKUVZqNk1YSm9LK5tLtbF3w0WT0wPLy5CRvDrdPnudS5I6SalBDTucTH9Wq0Wb7yAjey+14FuMym0RRencmoo0iqhZwM+d9IK636Ho89Hhr1U+gL+nsUq/vX4iKy5VmtcpjttPReDqbO2q1S5uFxRvbdNE6gBsPm2ZQW25dWa5VYkOewmLSOzp9/nSWrMfNdoZXOtOY7lcrfdNOtzaalVKkNINEgrP56OikdzAorVLrDJt5uXN8ESrFyrUvdypJyTAYAgoUcmvnz573ds/TOs6xcWkqsxAaG0u3rpnENP00ECAC8uKt9YPhvTuZtw7rs2BSLF5rr23HsSo1MXACIhEOJM45Oxv8qb8YzrEVyqkxO9thtRRpo4yeOxIiAUQk+OCd+8f+YnyGl0vNJNI/TF2kjNbM5EWEhACiIMEFh3v7i0mG7fVW3YSvLgmz0koBTkiECCyEEJwNYe+JH81xc6dTS1x7BQRljDbeBhEhggYoOJtbHB2HLMM3Xm1XFLdSImYTp3Ex80GISCutqLgYxeKLJ7PFAu9sLSf8Qo1B1ie1qna5CxIYbFT29N7BfPNmjca9ucWPWnXVaGq4wzvnUWN1s12mQETM07/tXqKS5PrbX8DlMfCTpCbrEdsHu5nYXMprX1tWQkDo3cPSUiWaH7pXo/C4wEdep8uE0956U7tsPOdmGrEI3DyYCHASPCvKB/hN5lZKQqQVEcQ5R9owi1gbdByRc0QURE/wuwu0hJgkiHiKyIG1BrnCIt8blDvrCiDA4tfHWyURIu9PH82fLX+zHpRRxue5y//8UL17e+21CAz2+PDozSBOxD1+8q3+J2tvdNqk03SS2Xl361fnH774cbPzQgTl8dv+ail4kuLhrdZ7h1c++PuOV0vJZKhOVp/+ovzzVx66NCGvA378smoEVmRk1tr958YPeuRVEudTYrizuCqx0Vx4zvH+4MUWs9LgsBAhio1A6bAQFFmASmIV8dybPv7w7+gmsY6UiCtcFIEhJOJIk7USKSjCjOJD/P5f5S9pUhECCxQLB/ggEmAAIgKLLwoqPcYvD2s3ylZxXSwRCYQ86UbeVzFAgEhIh3Mqd/HJ4EZN5eBIkSIhoUVWStKJC5QSi4gPsrCq+gh/PMhuNKaeyZsSg8j2l8dpEB9NSw0i75wvPKE6wKeF59bYErHWBoRpt/7pm9XpbvxSqy3ee+uscKj28cHOYtJaFAJWRjFE7ttTMXSl5rdKItYXLgiJ7uMzjM/aYUHErBUDHLxkuUlUokX8/9kgTIMc+/dpNPviBARmxdDMZB3EGAG5nDi4QFz9S4zuYr939vqIAGawYsNS2EIlrAJZCxbvQfUHX0eXKNytjxgMBrNhlXX91YtBaTsNQUgkOFLjax10iWhPCq8YYIbS892ReXb+9p2N67GQhBCKkO59N0GXiGa316YMZhCY/vro867l1dqN77eFxHvrQhh/B+gSkezqwjAzCYg//+z2kCl+6XuvxyTirStq/7l1jf4HjBHTKRbSNw8AAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 21,
+      "collar": [
+        97,
+        117,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAnCAAAAABYw1VkAAAFMklEQVQ4ES3BS2xc1RkA4P//z7lz587Y837YM3bsmDyJCZAgkjQkIAIFCkJCiIcQi0hsaTdAFyy7AFZdVKAuKqDLqotWtIJWVUVURxCLBBxwKidxc8f2eGLHY3ued2buvef8pxPa70MXIPw4qWqNbf/AYe/2dt1rdO1URmVzsahtBxeTEzLzfBYAXfAvbd9Z3HvYbY9nwjsr1RY29HiYcVp9SJYLnRtT+8zsKQno8g//nlqURb1QTEaqG2tbAbLJtovNVuyevflS8fvFQ5HcI3lAt/lPe3MlVmztTqsg216ubAQyFlGi7sQIR3KzRxb9nHPoOKC7NK99p9u/1db98viVFst+EHPCtggHBjA9NlFaz8CJR5PoXriadNZ36/YGde+f74QoYnZ8xBd+p+MpwMLBseimd9/rRbz+54sl07ab3Ox58Wq6XMon4yMSIOy2au5KgyaL43A7/3YBF36zkmnnGwOrX3fsmcO5EceWggiN3+l01ueXIiVr0j3w8zGc/+0NX02sMUTw3umZ7AgZwCEiYK/Zv/PFLUzq3ul30uh+9PdmmOjbkT2509lELBe0AABBIIDpdcLq52sDtl45H0f307/UQNqxE8GZ8aiwojAANICIAMCDQH891+/pdx8HdP/0cSPtRI4epT0WEhIiDCHCkGbNS9+pbvUXjwK6N3/VzI7Gjj0IghBQkIEhRAA0rI2uLfne+gtPALqt92uFVKI0KwiFtCRrBgAakuAHoWre8Pr1R54GdOHD5WIqnpqRQoCdiQfdEAxaUqr6D7XE/oSq1f3WoecAL5b+eG3MiZQzuLNYM8l7DhYtwyDx2uU2RUPv2AGz3vbHnwH83dkLl/N2fgw2rlmO8YPRkzkyBvw1lXVEuHVrdqS7xrmf+vje2dWvCskpVJVCDgl0KGwC0IERFgS+QSSzMkg/eRl/bY3NZyeTzCAMCqOYJJFRIUuvHR1lQQDeZvzs3/CT5WIzORFlMADrq85khi0hWYV8060eUadtBIDKTnILz8us3FOwNbNaHBQ/nz1aYGeUmn7T/PXqh3eunbQQ8Go5+Q98pXym7u23lNZbt19779tnfjaAUSe+ORhkPmj+cmLdAWCqdq9n8PxUdyqfsA0bDFK3rh/ZN5AiIrsA3Y4etSQBM1ZWB4Qf6BYcyjtIgOTtkhOLEkqjjGFfCUkIRsN3drCKb+UyvHt4FCQp1ExEwhhHtlkQkEaI9vsGLyWiC/jUfcfxytECAKV6GomAeliUW72oQCBk4/tK/quE3+Lzk+f6c8fKGkVMMwlEDxwn0GE3jWiM1irQ9FXRvoJvNJ+CZmpMId0liFe58rCutA8mRwyzUXoAYjnKl/DVjfLLYierGBHJkoJvrFRm7M305EGbtdYmUAKpd6GGT5zcnNrfHseQAciOkFCBCLQQEcuwDrUyIHaFt1PBlx5wnL1OPdVjNjIqBRGxNkxkjGbtszByadTa8wWeLx0vfx/ZfrhrDAgpSJLoN1imiIdMYIDtysy4tYpvpp9NBDv/mfEBkSQQCf8bZ++XPykyM4BWbISZRQB896EjEnitZbEQghAQ5j7binlPP5kGQMOhgsZDCQDA3x+PA4A3N+1LSxAC9P/wZZPUmVOnCI0JdQCtczCEc2MShpY34hEpEQnMwme1qdaLpWkGo7VPlVMFGMLrEbgruFhkSwpENNWdBtCEmAFmrXh35AGEIXThf7wL+4yQhMj122kMVvZNG9TaN80TEbgLXfi/7YX9gSQE7t+shuHksQgCB7jyWBR+9F8FEZ3EDeXxeQAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 22,
+      "collar": [
+        97,
+        117,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAnCAAAAABYw1VkAAAFUUlEQVQ4ERXBS2xcVxkA4P//z7mPuTOe9zixx46d2Imt2GnckBaoIqVOiyiUqEICiYrIYlGJVTddVOqiFCEBKxZQEBsWlRALpCogIRCFUFr3QWmTNO/EcTOJ32PPjD2ve2fuveecH/N9WAHY+7xW24k7FetpV3VWHrUBxh2VLxYK2a2PgsHD7tjZBABW4OGtzUYnM7u1XoAo2q1FO81kKchkk7G2c7gUHRkaKJ+zACv6H49mqqtztbWkw1Rf3/G5aaXCVLIaJcdGE8Hd0cdD61sDgJX6Hw/D1Vn37gHdtLqPqvWQXS10YU2Xhg+NFnM7l08k5PEpwMrivZRdNcDr24MTXu2LjUYPPJC+HgDfpErF2WSvPVE6Y+Pnf+04uNzwejXpZTfXesJVfTnQkjpUhjA1kfMSHJx8bhA/uuiqHYRm/NBRhduhcNxUOglGtIPA72pIzXna3iy9MoL//kMzE1nhltmBZMs+PFzKpD3JyKrXblSWajo3CbqReW0c//S73WzSWmLRyLhTU8Wk51gSkJFVrxNsf7YU5E2hOvbGAbz4q051PGqQHhw9VXbchEREAkRADhr95n+vtDXGT/x4CN95c3nPQUwWj54qOJYz5AeMSICAbPxW2Lp0ox2p776awsWf3Qxd6X0lfWjSSOFkwhAQAZGBjfF9XflXs7370g8lfvLGVZEbKL6gBz1AKQgZAWGfYTaq14sWO90H3/sB4N1fv50rp9PnMhaSFFKAYdjHzMCswrBzK+yun1kArLz9m4mDGTpdEES2lbAhjAwwIhKYIKJ+VGmF1SMLEisf/3I6nxZTaYBemDhYEGFfMQOa7fW1TZqbhs5qu5lesLDy8LejydTBQYxuXdmj/JEvjQMbNub9G7Gdps5jp9VOJaYLNlYab6W94hjxzeWJnL/XLx5PAoOJN3EgYUHn7rFccL8pXkxgxf+97U1m2K+PuKh6fWUlbGSOIrIlGs2xZaqP4MUmfpi/2M8dE8C2YOIwiMBxJajQWCJkAYSG+8vrT/XwF/MfVA+VASQJs1ulETa2Y2E/ttTlK2POTF4i87XVmW1cmOi6w0OASNGnM/+5fvZ4Gq2UDjjY2vjzz1ufPpEXiLdH2rfw6wfmW84wA0df5M++VHu9flKJYtS0W0NvVs6fXybLgNypbCA+PSK+1hpBAtIm/8/d5zLUx5TpIUXtoGSQDLO8Xiut4LfLQXmsJIiAkBlsGyKwWDPpniFBaBSLS3ywjvOnph94J4UgNKQVJSTEJI1mAkAEFFGbxftQbOKF0an11hkb0UkFpAFARdagafQcyQKZ7X7b0HUzsIs/qj/1AOccRuHEEg2Dj1466kTdHDIwG60V30m62/hy9VkVjwwYDUgWEeuN1OqoeEiy7GneZxRHtaJ6D5/vP356o5zVESBJi0jf8689lr6Dw9OeNsZoZuFn3M9W8BuxvOD2C3EEiI6UJCJFe9Lh2GPWsWZGe08k/hLhQlYVnq2mVIyAtiUEEQnUkWJmrbRmDd7i3Cf1BM7PFk92b57IKgCUkgQhBi1IeMysNWutwF28dyC3hU/OHXuhs9Se7CEgIRHh9tpY6PeOSsNstFIiqt9M+/fwm+VzXwb14VhfAgLu6727ebX+1eO5aRdYm1h79w+/K1f38Nz094cAVjayRAS47/ZbK6HR2fPPJ8AYFbNVPf3xjbrGl0/MC4DwvaM+SSREaF1bud4dn50ZQ9RaK7s6WWr+7X4Xf/rMIOzbulNS0iZCUMt+gmn9ySyBjjR3aY7U2t+b+JPvuPB/l4N05DoCwWw90BxnTrnEcaTj1WcSQrcuvfM/ugnWYtdfqacAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 23,
+      "collar": [
+        97,
+        117,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAoCAAAAABYnrw8AAAFQElEQVQ4ERXBXYicVxkA4Pd9zznfzDfffPO7O/u/02426262TbZGk7SGULC1DYQKIqhQELRIEASFXokWLwSrCFIvSi8U7wsaclEVc6F0W9uuselPmmyazqa7szs72d2Zncw3s9/fOecVnwc3orXdzh1+DBqTlThqtHj/QM70Pd8fz3qj45+8XVrwZ1ZGADeu//fh5sdP5JvbSxR+3ur27aEqhp7vGoZyEbaCL8/3HnmC8M5agmtjI+6/k6Kzt7fZTzEXZbXy70dcObvghO9UH99cPu/hW1dqILrO4G4t22NsbnW06yA7w56aqGQqUxO5m663UD+OL++P7HaNt/8gIFvbbksOdc6P9FC7HLKoHRuf3NMTJy/gT5E2k9LwIB7Etd5NzUoKt3hkdBwbAMIvVLMjnej883j5YLllbFNyG2q3Un+kXC77jmWMDlrtXmAyZ6Nyr3f6Ml4Il/cr9/qVwcEEj09Xq8WsImQ2aTJs3926P/RmQW6d/hFe3Nd2cp1kVKrPP+T5riQABECOo6jfWG82K1O889QL+GyjK4q9DNTmFlayuTxHGhgBkMCEwWD74/dCN8p85wV87kbAnspOnasczylRtd2UkQEBCfXR0WDwxudpUPjFefz26pFXUPVzo6N5SaQw1ADAQECEyTDRH94IAvHbh/HyGzxWyH7lBPuSEJGtZWQAIBSCj+K09UEvNi/W8fev5mtl5/Qx6wgCZGBmBCBAIRUPQ7t9Ow3x+Vm89lJlLO/MHAeSREjA1iIQkXCUjeMw7WzEofj6NF7/ZXG0hGNjhpgzngtsYhBE0hw0mw+qiwW9vxPypWn85JVcxacpoVu3D9XY/GSZUiCSwT/vBJiH/JPVaLPDl6Zx40+6SBN5++l74EKsy+dmCQmpfc8rFLNxq7Mkuw1xcRI3rh56/gSk29miInsU5vOKEG3KSrIxNgLH3AmfncKNf20W6spaCVoI1ikoRWTT1GZT44AhRmp/dqqGf9/ZqtZBM1nb7vNICaWSZIahenOVvzRxKiMBBm/NbuIPlFwaZ4Mmerv0wdozSydQFmTQN7fyr+vX1jorDkGyPtvAny2+/2gJrIk/ir7x0kevGZXjqurEITb+UHmZDnxCTpvr0/ir+ER32gKbRMpdPe/HlGadQQRahIxuTqHRydruY/jrxnJ5lIU0bEOjHCeLhkWaAAwH6GelQGuDd46+iL+JSJ6UrJBBCykFcArWWkZEZgLUDPc/i5bxd6Ha/moW0AFBSAiYhMrroAQAQmCvH3FrX9Xw5xP32xdqlkuZWCMicGDLpb0AXYsAbExiYGNYifH7p7aTxVlmR4EAAOwyIqUGocpWW6u1gbvBsRv43dkyRkvMQklBwHyLrp0p2NXFmSWrtdU6tfTpjLqCP9k5uy9XwAohpUDE9m4/9G12dDpnTap1ykCNM3/t4sXuU5M7J5VBSUIKQjRmiI6TkdaaVGtDYFYXNs/gBet8r12paEJCKaVAYIssCawxRlsA6ryS+VYdn9ap7l78WgoEJKQUCIMHSntFtv/Hlun9q6PTx/BJsKI/9kNNhESCBPTvBpW0u1gjYGZrDFy9h6HAx2XiiuBFUkIQosDBze3re7mHHpmbFcjWaD34ox5iBr8ZDMDtXlpBKQkJeOdvh+/GtDx3ZhkJTKJx9R+uLEi8cuPNMJb0Y+U4hAhsW43Bzlg9XhGEoKMkftUd1WjwWucvzViKR58GXwAw2OE6F6GrTgkCm8Ti6m0PZG6Ir8f/+XAop+ZG5h0XwIKNNg5A41ydyKY6vffnXK7n5A7/B3z3xD6lpu1pAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 24,
+      "collar": [
+        98,
+        118,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAoCAAAAABYnrw8AAAFR0lEQVQ4ER3BXWhcaRkA4Pf9fs6ZvzMzyUwySSabHzedmaY/blK3bluwQouisBVBXFBQ6WJB2Hrlxd54oReLuIK44IKI4o1e6ArK4lpcimXFpqXdUrvdNA1r0+anSdpJMpOZc2bO+b7vfS0+D96/zPwRzaSv1XXc7Ozu7u51PQ3ZibUkXz80zdc/Hh9Kzx2XePlWsKzKhTvdyd4mr7ZaCcSctQP9Tn6q6BWrxaXHjbj+6RH8sUa1HPV7EuPhfPTk4YaRImPSe7lUx2JmaHTS5lkfn8NXD/Y+aVPfPLG6Ft2OPREbmTayn24zgxifIJkZ3PjSGbwAg+sU6bW270qLEchURittlY2jOE6cnHzBhNA98B08v157xLndVmrH2zLFkZHRUtZjlhB3mo+XVllMT6TEg5nX8KXucDz2ZNOHbql/pDE2EEgkfsbG4d76neV9b9IvbVe+j6e2EKYfJZTJPteYKgaeQgAGYHL93t7Wxzf2B4fjzulv4rEd1w/QDOdGj47l8wH1GQEYASmxYat1cyFRfTp/HuuRcakgaORP+jrjFWEXABgAAciYTtz5+3ovpotfw8aul1PByUplWAotJBoGYEAGJnC9hK8vJ92dH57AY9uDg37wciqrpNTwDDP8HzvgJJYfPbS9/74+h+eWnh/IZM6gFFJLAEBGAGBEIEtJLO+1+3Tv1c/g9z6sl1I4l0YhtUYhiEAAo1DS9kKy0Gq27OOX5/FHN6YLGTGTBgHaS3sYxygQ0LNPlx+1xmYDaK9G4eeP4i9vDBfUaBnd4r1EDx2o6QSFEHLjykpXaFE5MWo3tu2pWfzTpUqqPK7g1oeCTSzGz+aFRKT7K5mRoh+tirrorCSnGvje33JBLYvRncqQMvuhqwQKgU3EuQwZSySJ1lovNfCDSzBRBQHKYybTM+BpAJc4zCnnLCAShatzs3jjfddIMwgU8c6+HBDgK0HGsrq5kJmqT2giSG77M/i7xXJdOQG4db1/rXqoPqJ0Iew4vbh26ci3rgzO+8R05XCIf2junHQOoXk3Nfemu7B20vqF7i7x5ujV6rGdwLeO+L5dxdeOwBRbVKSMY+URCuknXSs4YpR5D51luLlewot0YkA5LYG4Y9DLpfmZxCKF0tNSgHMAf/XK+ANRnfGcEowASkgA55gTJ58xzOQY2Sw8B/grffeFqkPPakUSLFqCAu/FqBQIkjruIkRXD2v8fW9h/qBlhUWMwbku+8KDuN9vVzSi8JKQsPv+/DD+IrVTnjFGiLQgdOF6LbRgkzAdlUQGhbXE3L1by+KF00mvZmJEVIJC3f7kQbbWXU3qB0r7JgvsmLGTpG/jF8+lmocxJglIkS6aTtza83KjOU/KB36KmFGsZPmP+Nbq3NZwuWcFUBTXrHWWjGChta+etMoWEOSt2YVr+O7lL4frtZAY3NOhEoCxUQ8IAKVvkyE2DPCX6qUUvrk0GWyedgTgWtkotF7GtzzVw847m599MUfGYPMn+vkqvgKt/dRFjaBcLN+YeqWaGgyapX9E0c9nz40IMlbd/vWLnyrjFwItN74+BaDApa++jQDZQtc+jci9PcnEhvQ792uFETyjvGzn0FmLAlnib98tBpA4EXQ2Zn9miZzj+C0vHYzh53TSDwuvK4nAAppvTBfBUEZ3/vPdeWLnSP7zvbw+nsav5NuP9+n4N4REZoDFpWqWQajtSiPLZJ2Jf8ru2IEWfjvMRSu+++pRlMwOuuuRkkJFlaCcJmti9ed7/cxZbuFv/r0dx35KnTmITMxmU+dYArcHxtnZPv/rWrY9M/xw/38ssNwOOrc2fgAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 25,
+      "collar": [
+        98,
+        118,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFZ0lEQVQ4ER3BW2xbZx0A8P//+75zjo/tc+xcnJuDnaRZ22Tr2qmNBAi1Y9p4KCoPEypootqkTRRUcRsICQkxEBJMPDFe0N6ohMQLKhKiE1QaBUoHq4DRJqRbLk6bGjdxYju+nePz3f50/H5YaVyW/dbEyYN/zRT7vQet7oHtRDkArzDoQTgW7EVTh6U+ewgrf74zVm1/Ri6rTJyS9Z1Go+2qTMJHWj1npLRYhH93jo3I8DSu/D4pRx/MxhthnaV6O9sDq2P0BjnZzuU4D0qLk9f92c70U3j1rcfTy053V5tQjwSNzbUGOtZXbi90OpL42NDwTLdUmziFr9Hof/VGnUdgzKm79wdWSpb2NCIk2pLlU+OqEFCyiN/fG2rE9/yeFbVS/wPJPC8dhCnH5UnUr+9HRswUaahpP46XNstx34tbqS1/aBvGZibzQSbFCUgO+q3qfyqJWEiPdxpn8IU1N99O7bKoV8SZcmE08BzBEBkYGbUP6murjewIaHMOX/qnCm0r8gZ+af5EGAwxDYgMmDBGD/qNxvrfu15bFZ7HF1eaftKDVO5kYSHnpcdM2wAioWMtWTnoHNz4W9/IhVfxK8sVywGfKJ0Ic5w5HpOWABA+ZMhKufPrnUHnsZ/iD2+upnNm6hzL5tkjgAAEHyIAIlAqvlGLmunX8cobG+Wc98RHyRHIEAEJ/o8IiMAaldxpdtryB3jrtXtHRtzyU8QRkTHHkkEiQkAAJBNLvay77c53cPUnG0dCL33MRxRCeMJKbcESY65tbHdpNG+rUb+7/zWsvLl8KKDhOY+pZt8fGQ2tNNYQ4f2V2zvWmT4zL+sHUe0iVn7zziHHnfeh824lsTy7+HSGyFpqvt1zhnJ+o318tl/t1i9g5cbbJTE1TL1bbCIkFbO5YQ5kVDzw04LA9pM87dfa5/GdB38oZ8pALTvpc6BEkeMgGZmgl0LQBolArvc+jRcLu7PDE9qiIM81qCPOXUZGKXD378eFw/AIbm75+M3VcKmQNwRAGxt78dJxdF3OlNLyztr2d+9vLqWR7O7N5/B8C8+Oh5qsudP85M+2vyQXXNfPt/ru3dLlzS8896fxgKxpRoifexYa84Eh0344F/xYfcN4rkhneombZFflZOCCHGijmn/ES91TqbE0Mi5AohEUO4jCUZYliVEsJ5iNlT64G+C3+s7CeMC4Q1onCl1HoGVCKYcbQgQkmyi99qCEL8/R3sI8oIeABMiIjGFOIsEnBGCUinvKrmyX8IWT+etPngByxwbGEjCgCEezD3tSZAwDwFQ3kqZSG8ZXjsLOR+YEoIecIyPoZEEIiON6NrQIZNRAwYbN4usyq8xsaC1zXS5Ay+roSjGTbPGh7KS1ZI1UGjf5HH698/S2nC5KYoJ7zFhn6/2Hmcf3d8uZw541WlpjDFvPlfHCTn4pCR5LiHHOAAUiRa2+Xwg8ZazRSoEh8f6RdTynWl+1OwvaskeQISIgAHKHgLQhpQhIXJ++hqe93seevfkJCcgQOTEAEbcG6OVywhprrbGWDb4XpvDL69T3m9/OAyBysBHju9VDDrj13kjaz5G1xjgrv0pF+PNrkctqZz5lgCFDVdO7/xg7Gk13f+fz7PmArNXa/+W7/Che6b93ewDhJcY5EpODq1e76KAgx2S+uARERkv8kc4/g1fyeO29uPf8KeAMwDrVN9qhbzAzTt7nAS0ZBX99K7d4DH9RlLeWG9q7mHYFAnJYvl2cQu4e3HuywAiMTnYv08QzAl9dOKDqLVLHPwsOAxQY1bYyRWj0xws+kTE6ebORSp8O8GyueHjvtwnoC0eFQOagqcZKgcNh2kWjlb36F5+xkfH/AZ76A5k65nfEAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 26,
+      "collar": [
+        98,
+        118,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAoCAAAAABYnrw8AAAFSUlEQVQ4EQ3BW2xbdxkA8O/7/ufic2wfJ7Ed27k2bZMGWmiXdpEKowwBEzANNok3VglV6oQ0DYHgbRITCIk3VCF4QsAe4GEgnphGgQESXaV1a1dEG9Im68Ukbpo4sZ3YPpf/7WO/H97/99Uj724c8puNuhadvfa22ROVpBIFWsfWb7SjWbf4lTLgzbdCeWtqZnez4ITd7XZ7kGaOZ0pBnAYT043c7u3TpWTpCcQ31qpbA6+x2Z6Ag+79/2mFFl0TZnKs4lSPjYdX42U3WB7FH4T9Yisvro14rekwa673tO9ZNHZU9BWMjFU/8Sgs5U99En/oKbiVbg8KII437xhOpM2LzAqQ1licLIs5x+inn8Lv2eLDbGfX9Xfn1J2ULbpuIZ+U7DBJE6n8Ix7Wubv0Ir7Ujvqu7stN2WhBvlEdG40Knutzsr/TXH88wKniqNc9eQE/NZgInZ1efxC5lbkj00XPRUIi1kmSbl37b5umx3re6Yu4nMK42aSUxz9+uF4puAQISIScxYntvn+9VfAPRr92Ac89HjiC1Th99mhULkSptIhAiGDTRMHwyjtdhcG3X8BnV4xFdyGaPFMIRJg3Q2BARGALOjUQ/3EzHtRfPYZfvSHCXOML8eyoR0QuGgBAAGYG0BLwvQ+zLrw2gV9cqYznZ8/mPCGIQCAjAwAzfISlcVabaX/n1Sm8eHVmLF9bChCFQwQADMDMAMjAmcHbXZU2vzOHr10+PBrkT0QEwvdQaAtsGZgFmViS5UftNGueP46X/nwo8gqLIZAIcn5OxtYaBsD+3dVtW1tq6E57uPXsSXzjT7XQOVJhu7UeY276UFlYaxg3/tYJxkoHe6fn9aPu/rmT+NblglOfBbt6E12VysaXy8zW2N396ognknZ7gob346VpvLRSyy3mYH+tMenbZF9WQ2RrdAYFT1j9EcZ7e/Uenu8+GR0zoN1AAILs6wDRapm5hbyALNaMzu7dZobPDZ4ZmVNA4Pg+mmEnC3LEMtFBsrZDjcnIE2J4/egV/PEgnJjUwAy792RupExhUBLtLHu4Ml4TPZofR0pahU28VN0u1TVi/0G/5O7tHD1B7hjtcba6GKQSczlrUW7dCvFb7imqGRRo7UC7ro0cx7fKQtIFL8gRsbH6ihPjz3cqUc2QC8wZkOMLIsFaCWDNBA4oa+K3jx/g6/7N6EkjAssaAB0UIFySiQ0MggiE7Gqb/GPRwd+46+Ise37meRLYMlg/9O3eAEoA6CVKao7frxTwF8V15zPMLPwAMq1kUg19J+4FqxXhk9FaIfQ2eBx/snAXT5NiQkewltuBv3VY9tdKMC+zIlvLiJ126ODXn8ftBU8xABInbrrWlMeKD+LJhaLpDcsMCNRW5f/gE2deWKlOSI0MmEAkHDPYGVZrYEmnbS4jsHhYGvwFl+e/+XC4qCWy1f2KjyQcsGiY2MZdWQXD3rWPvfMBnlMvznw4j4otbwV1IuAsiaXVmduKzxYco03u13GH8LnOYDR9uawAoF1oASvhuGKunvrXf3rxjFYms/ZHUTDEC1vU2f7GpxUL1PbGHz7/9Eg9anu9fx18sHDeaq0kr/2qxoRvXt7QralXJBIRivdeR5EPFFgnDF4qW2WUtL+9U4i+hH9v/t72k1caSEQO2revnAgpF7px78w0slEma/3Mp2c+h7+7/a7Uauq7iogE2aT5OOfknISLMy5ZozP1yweB+1QNv68e3fOs+/xJEiSQZW9bB5iwqVUFWinVjTddWTyVx5dnO/9EMR8uTzgkyGjVbqUW3MakQ6CSdOOvsp/MjI38HwOP20/mREejAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 27,
+      "collar": [
+        98,
+        120,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFdElEQVQ4ERXBW2wcVxkA4P8/Z+bMzux4d7279m5sYzvJbuwkxpiEqFVpQIAUQS8Sqqoi2ocKEZCqSnlqhIT6ACpF4gGJVhVPvPCABH1AFQ8gVZVoStuIltKa3Gw3FzuJL3vfnd2dy5lzzk/6fXj707cPqR3nzGh9lsvBbj8JMHDsNFuID0SluEjX7Xlvyn3MxRvv3F/9RNby11XhHkQH7WEk0Y/lJLSzS5XJuVL3/dIhe/LhGXzvremBOtoNGpUdv9q92+3sS5ZLyB34eamd0nTdvzMzLq6ewjduVawNuGmYGxayu3eGjMepb0xq09gQ2DOT5Yxbbj36BP5a89714hYhNkrVe61AG85s2zCdktaa7Ho5l/j73/gJ/ixmA0vejtSuKLd7mC3k/FzOy1gmCjqN1pAyx/JOMvjyi/j9dq6QUZvZzyGftI8sz1cmXcEZZ6CTzr2NjzvoHHXTcOVFfPru8JgK9/P7Yj5cWS4XshwAGWMAWvYPtj/chPxEc+K7P8antrtusTkWrF5ZrE94HhgARIaMSKe9Rue9KxinpfPP4g+vhAM/8iaz55wl18nkhwkgAnBuDFHcippv7Y/U4i9W8YXLvcTN1sXp6rTNkQmtAYAhPEBghiP5/u1xv/SbCl78W+BPFx+dLtkuAgLCFxC+gEDpKN7cHgbhK3P4+u+SWql49hDYHAEIkZCAEAgZgDFJfGM/6bd/voD/uOAu53Mr84wBIrO50kQEQMAtrmOS6eYujZsv1PBfF8qLWX/2GAeGzMmyRGoyBIRh6+7uqH6CqZ2GbDx7HD95OVedcGslpL09aZeqZdsYbQzc/LgNntM7fMaNb426Ty7j1dd01avOolpft6xUspNnLfOAuhNPFV3Wu+LXsLE/+tYyXvtTv5JfELS1c3Iqo+OISg6CVknCMxYzmhKbmc3goRq+udWqzpRJt3NZACTS4Fik07GxHAe1Usg5b27WU7yYiSrHHFJggNskpWG2y3QSkJfuNNPZhYzNmXpHSHy+PX/8hDFao9xrqNxUljmipLqh2bhfnNC93HKZobq8EuG3v95eWjHGqP1148sgPXWU2QUaSLNbdbRmjgUE48aewZ+e9rfPGE1aavaAtCwmLC5TngYoPBdJpyba2TuMLyuYn+PEmCEtjYGMYwGgNoIDMQakVWqCf/tH8aXpOF3OMcYtjmiIA0sl2lHkuRZnHCAaaNO9PLOIF6rOZ4/MMYvAsxkyMpHkObfTY8rzbEQedYiCD2ZreH41unqqboyTcTNgVBh4GUPxOMqG/UOZDKZxChRvYA0fP9eA2QWVCmELQR3aqWw35mBwTSyfsg48TytDEIf9Gq6drtvuolIWs23eT8rB541RiYK5mYIvWgcFAUBs3BJZXKNnhPwqKbCQR72pCVJq3FZ5Hy3H0rvdSgYJg17uIzwdnjs8PuEqQoxbhRIDICCSqSHBzfhgxkPATrFzCR+OTj5ztzwtNZpOXPVwMIiUMtyOEnnJ/GDGsYGcq+67Gs+m5pysrMVE0IHBTVEsH644OCG2w/C5r13ghGjcv1zzGD49ouFw9XxoCIjvvpp/1d8Yl/6T3/lIm+RXC6AJSbwmEo2vbHSlki/ZBGgz/sHvyTIaARDS6KkfAWmFvPVGUWv8+9tbIyO/84hmzLLQ/PmvpakJ4QjB7l3/bZV0qrV4c104i/jPdy8nkvhFYNwWDMI/WKucMcsyW1PfBEoTRbf+SPbSSfxlc3ugDT30vdSyHc5k578yn+MsSmZnLWZkHPLX+9JZG+Dz04P/Ea8cn1sgWwikXjMNKMsh6xYFmGikLq33NXcRnzuSXrLXjnzlSnGSCcGMajWlcChkXyoj6NF4q3vjPglY+j9S9O/5brfcOAAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 28,
+      "collar": [
+        98,
+        120,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFb0lEQVQ4ERXBa4hcZxkA4Pf9vnO+c5nrZmZndmYze980DU1SV2oTKQlllUBbwaSFVEXzQ0tRKgpRUNEKRSGC/ij9IV7wlz9EREUQbGOhYm0q2aabtI3pZpPuZCfZ2ZnZ7M7lzJzz3V71efC1lYnBPyvHN26MgWJRszWMBnFOhmEHwtLkw/OtS9uLB5uTT/j4Slza9NrZZuRG4G3Xt5Vl1tWZnhrLcyc9MZOtd46k+LEqPl/Ilje64ka/omap1dhoJxQww0eeiBW4pZIoo1PMHVnCs0fNqkhdbQughzajyMhYCZDAjEUii9XqKCf2Nz99Br9RubsZy1sBqpSoK0DX83OB47vDfq/Xjw2Up4Qsb5z4Jn5BFndsp20Fpbai3PRsIZMJhetg0ttt1uvNRJcWu8H26S/jCbUQtUihEV3344fKGeEgIuNoZdzbbb23GqlZvsM/dw6Xd4JUa+SMREU8OrMv71oCRMYYGR3tRcPLb/cB4sq5Z/Fku5dWksPh4oO1TFCEviX8P0ZG9kfx6B/vDGKYf+kgnmxI1zgPhdXZGeFygcoCIAISAchhQs3Xd+LekR+k8ZPr2ZCNP0XBjMMRCYEAEQAQ/kfGenRppycnzod4bL025i1+CoXLEIEAABEAARkAGZmoK91hP/NCGj975cB4pvgYdxgiZ9YSIDBEhpyj0Wow/EAmsf5KHs+//kAxzR9JM+RcBCYha5Exxk23Wd9iB2ZVt6GS+PMF/MmrB/LCPRwyFg9sxvdcQ5ZxLi9f60gf5PGj/E4nkc8U8dd/mxesMunY6/++r8mbWS4ggMMH1/h4LjTbH85U1XqUnBnHP/9pPw/nhL1+bb5MUUwz44IDYaJSLimLlCB27g5Pl/B3FyftdJH2bk8velbKWDEPgVQCwndJJxaBzJ17p0r4YqPiP+AoK0JPoEpGhIyDHiXcvX1DFQ5UAJHuv1cS+MOrD5amLXDus2FHpnJg0Q96e2bwhp2vydtzUwwg+vuRDfxM57GFcYOcdVZ3ydjccuik/f4u3BNVMFaFriEbrR+8iT9L7jya18DsneyCb3UHQt8BLUF2RugGOZ+DMf17t6bxu2IsVyDucoyH0rBURiCBscS0IXQ4AFjbWWEL+LV4KahaLhgDY7hgzFpyZQyMg2WcuXJI9sMPSlP4Yrg1ddgy7hrOEABBs3QhamnVzXvEhTvqa6qvjdXwR/kGLltCLy1iSZTE445RMhlkN1JORjDSVpnuyv4iXkjdl48bjVwIo3VMW8V3pgpqfaNUW+xGYz4jY0z8di2L36ttztYwAUAEGlB1rTtkoXYqYYbjvf6EB9ZYs1oO8OyprXzZVxYJKE4mfWbsYBRmCQCtacAEI2uTrdpF/MQzmbszE4lFsGq3nHcQgQwprdHhbLAzxcjYqJf9OT5SPjuKF0YWwGx7Ez5T0WAoLTIzaK0Vl3N5JEvtfdf+ik/tnZlrVZQlsI0xN76vJ6uF0E+13XrnhaXnUg4DIy7eaiE+3S2devPxjAZgQ/6HG19/WLw6eTPhb5Vx618vfYwIgbxXPspwPGV78fC5pSEwzvD9l4/n196ygOiQpolfOdqQRbwgDOF3VhLVP/StHWLcZfDH3xC4nLthALvdLz2rlFYk1n6ZYRxfvtRgw+SnYMH1GO59vzGdD4UXClsffHufVonS/i8+8txZ/PHWdexHp08ozgOO5vJvjxY5ukFAa0uHwMhY4dXfe35wDM8nqz3jlL+Y504giOJ3/zNecgBlsr+YBZNIHV/gnOfn8KujKwDsycEJzwk8sKbTjENSmPa6cz4qqexfbirUtRSeM5sR48+32yfB97i1ck3mhU6i0WyBg0zYyvvedpyaM/8FmDHgbeil5zcAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 29,
+      "collar": [
+        98,
+        118,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAnCAAAAABYw1VkAAAFS0lEQVQ4ER3BW2wcVxkA4P8/58xlZ3b24vVtfds0xI5r10kgbkpTUeCBSoUKKqpUFRWFl4oQBA9IrQRCqOWlAgGqkBASiAd4oG8IiQeEUCFEVBAwF9lpqtrF2dhrZ2Ovd2cvs7Mzc87/U/F9+M6fvPiuWD04ViPHqZ8chpnRAnOl3kgHc/MPNHbwSXPwxBriG3unettV+5ZxK0m3fufEgGLCIO5YU0VpL5873jg1WcpdzuM3XdLthVstK7g3VWne7xxm6MjECkVeJ2z7qw9COCNWq6fxZWbsNu8PSOUX393RNqUgcn1SPCIBbC8GAZX9hbMfxq9HQRiaZmwfz6XvkLJyQSFvCcmDfhyGCZQW5VimB889hZ/fPz1kadqHR7UGTtZOVcu+jYCUDdrN3d2m9ubKE/f3rz6Nj/VrIrP32pnrVi7MTRRzSjIgCGOybuPwvc0oqPlN9cwVvBjlBZuWY08tnB/38y4BCEYUbDIzbHa2bkbFrLP8lcfwYhuM0HZldvlswXHL1kADAILC1BD1O9GNzeHQrPxwCp/YFBbnLgS1s56wlCUMAQIgMDETDWj3z93u0TPXPFzbL3jB3Cdo2lVSSABEAGAABiQGPeps9Hr1j3/JwlO9mUpx6ZKVEygkwv8hMIIEJjJJ+3bc3V/5so2XGkvlYGHdURLRtnXG8D5EQNviVCdRc1/3j6avOvjUf1cKnnehLIVSvs+Z1hkiCTT37tabY+tTafNo1Cl90cUX7iz6dmkph1HjRJZKlVmpGQz3r28nlu/oh5ah3uoHz+XwpfqM49TKfPiXLjLZcx+bZWA27bpfdCWFjVqlU4+dKzl8Za+iqjPi+G8zSwFrzb4vAShL0GXSLCFGrPflZz18uT0enHGh4xYQkVJCZSGZ1EiLY3QxM2z19tKnS3g1rc5XgRWA1CPHichSFkYZqOabO8WFtaojJW4frE3jem3tTMCIdPKf3a3c+SeLEove4QgPbrsfOH13d6lsSflu46G/41cHMxccBh1vT8zczo8drKIKZJhg33ZMKn1JxLgrRpv4q9LNdUBSUiQJEgpXoKMzg8kAbMdGKdhQo7fr4ovjtXkEyxIERmdkK0SGDJQ0LAFEBmjM9oku4LeG07MVVjaQBGYSlEHRP4lRusAsbDuMSW/YZhK/4/fch0lKzjEhUxK5tquGKbRsXwGiGKaa/+krD18rNiY+qAGplGqgfuPssFUySasYTWbDcRu10RlsymIHXxd31mtpBgwIusf0r0guOJ1OdXJadU6KeTbG4HsD9xC/XXbkyigjADD94RQe+eaYvMkAmEwnrNisCfc99w/4+PPl5orWREzpcaWIwEIAMghbp3EzV2JjxOFc+Bt88PGPhHOuMYZ0SFVLpPEg1RnQKAF3QuRdkRFsPfJLhY9c/mhXTqeaTXo0FiTNrj0xJmdLlNX/+uNr56QEA+b6xZ+P4yfFC+7WoyMi0C1vo//oauIsdN1//L74Nt/+XgGJCcMf5CwHn+3oqbvfkAwsyP1Z4ws711vlNrWMUPrTLwIZw3Ljp/OOwE9pE/WuPWAApVKt7+4QSCa0RRIXXlsUOsvYfmPLUYSvvjWC/oc+F4FQlhI3v18o+5D4Phy/ffkli01szOj1nudK/Mn9NzUlrwiU0pbC/GL/kqDUVRj9+/nTirNI27/9nZj1YnzVu7Fn8fkrWr0POfqjO2mMK8OT+VVL0DDhvR9ZTtWJ8WvZW2Tlzy0vsVQKWLfqkSuY3HwwqTAdpd1fizSU1gx+ph2CWH/2xplZlBKJonvkODDq6zMeUjYa3LIa0XFfPvw/iFzO7Z4R5c8AAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 30,
+      "collar": [
+        97,
+        117,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAnCAAAAABYw1VkAAAFUklEQVQ4ERXBW2xb5R0A8P//+75z8znHx659EudWJ6Ht1gzaJkQtnUQV2GCjgLiIF5C2N15AgCZBYSBNu2hvmzT1jU0b2+O0t0ncKSCBkLqWqRASLs2lbpw4dhw7to/P9bsAvx9+cMncD845nwflbhgdNLppyqlNNbfZp+NzvrtRW5jeGrnfAPxLPF6PquILH9e9wUp9CBbRCHrNxHW9nD/rLYdno+SnE4DP+7TpyPowk/mpzkaj2xW2nZpJ4NFhzBx7/PCBVXGOnNbxD+Uw2f0qg1BFk1vbCaDCIokT5AkHoCWPzggycuR8EX+7T1uii4lo+XQ5NSw777kGEjHstVtBCmMzWbk/kb4wio+bXLl1I94ORjvO7GTRcRwTlcjCoLezttGUsyUAqDwzhksjzckOdzZ4NjX9o4qpa4wSBOBZHA4aG6s1mKZB+8yLI3iWdyZq0pDlqTNjoy6mEhEAFQgusqR148qKYIn4ya99PNXibkfmT1ROjTlWgQ0T+I4ClFIIzttbb69lQj74Kx/PriEj1mLpRNnSmUaFBAVKAYAUUoq4f/WjeDi88IiBS6t5115YjEc0xhghoACkUqAUSiE5Tzavqd7qK/cAzh1US4dun0UkGqUakVJ9D5AoKThP8UaNhyu//Dng6d6tfn56FoBQjZo0TUFJBEKZjHtDavHtJo9u3n0e8OHOQs7NTxPClGJujodSCqAE11dq7WTknrGoMUjaxx8AfG73WE4v+mRw5ZsIzMmTM4aQSLB56cDwHLV324loqzes3A/4+81pKz+q9T/qTuhxAKNHiwhIoM9tR0fRaxwq7Dci50HEi6vjZtWCzexIEdN+yInNCAJPTcMgQgrBQdQH7CGGr33q56uAzECgJNnPiKUTkBHPGRs9bbyUKsT+Jn2M4VtveWOHQGNENWoNtmgL03LhoIfRezd/6O1MnDJ1Sq8k943i2/8tTdvIsL/MSSCs+ZzlFMR+nDV9SyfBftEgyC47xTL++drsUQ1R9UmFIhlGrqZrKuMiSDKqmRZKpfQvxq/O4L/D2hwCM5mSccisHAUECRKVQASpvoO5+t4Ow2dLt2gmaoxRBEVRYaYs1uOUgkSFwGNE95Mkl+Kfht6EQyhFaRJEkKGiDj2IVWiZCsCinYR4bxiewIvG8rkCQYNrdiZE2JyUw0joqd3NvBxBBSKD/EpAhvj3duO0L2PUqAZyYGwGN/gPzK/buVvms+2SBSCFcm8MxAH+a8c1D2ch0QiTgV7s7w76VHmjRo6R7l7BUqCUfT069CX+I9KyGR4xSmEoJpGniRRIFNUpwf3OOJESzHXp/xN/sZTEs5gyCmFUcbiQSRyLBKUwi158s6pnXJG10tU6LpybS8t2yii0zJKRtPakX2id1Pvt+pvsvF6lWYJRh/51HhcXl9aK0ylhONDC5cHRhaJtrhd6Lat8YfvFQgHTRKttRx/7eCf/WXXtzpAQhrL/u+MX6q/u6S0axW71s3ufVKjSzLySrG/5eDcPXXyKKsI0he++ag1AowSUkCn8bZILkXLjP97VcRvvzWQCj94WEWqgil9eY64D0rRlc//HL0sheKZ679RLBQ1f+jTmx0rnA6QWIF6+6J8sAXddsXr96aoUIosL79jvT5mAf7y+qt9RrJSR5CgofvmrsZKhUdmN5yZQiSzKwmuTr1ewjr/Z/Wbk9oX3ljg1dJQi2dnVLeBa3jCKBHgS0g/uyt4YbnN8pUbNM/PXOseVrjOlsvZewRMRD+lUjqg0gM+OHQmXP6wBPoQOf+Iw/i87KjWNSRHXWgIAC1VXo2kgv/TnIfjw/03+LQv/zZ0o530LAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 31,
+      "collar": [
+        98,
+        118,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAnCAAAAABYw1VkAAAFTklEQVQ4ERXBW2ybZxkA4Pf9vu8/2P5tx3YSx3biJG2TKG0nyg7pKljDykAbEocKISQYiEncIYGEOAjBuBgS0jS4gbtpl0UcJiQktgp16jRpXHDoDllp2rVpenDmJG7i/I5//4fv9ALPg5vX1ube6Tx09KZWNdPb6UWjPjl5DtNhzwYrjTX8WFqYWXUBr1+iLHEq6R0nGCY7t0MNriShxtJhsVpfnnRu5JrD3LkG4F/WvAHrLt4/qGybBdq62YuFr7UnZSVAcuoLzettljz6sMBf51Xck/FNFkXH09sRWaVzXsaHns0UiFq5fqQ/3V9dKeL3Za7YNWupG8P0rR4xx/OL5ZAzFUWpsc6MY9veYPkbk/hVVjtMeDfY6+dCVWy3JsbGAkEAJtm5s9kZYkuVXTv+4yn8escf1ERstwALi8v1UuAKjgBkjRztXruyhWMVnc79bALPr2snYHuIpflTzbG8xxgCIgFpY+P9O5c/9KbS6PQPJ/D82oD5sai5Tzfn8/lCrAkBAJFRZikKe6/fpiF++7kcfuWdUAuvdHTuiULg5PKjDAj+D8kCqDj58M3hMHvpUcDvXIxybv7MXLvkORw5ESEhARAAIKTp7ptx3H9pFvBHF7xqqbw6z7lwgTG0CACEwNACkIp3r+h49ydzgBdeqE1Ui8fbwLjHgRMRAgJyjtZalSS9DUr2vrUA+NbPq1MFf2YWQPiCI1pmDTDmiPj+3T1cLKU7YXpwfhnwyq/KZd9bCiylI4mTFcGtAc7Uf/6xEaHT+mQr24yjZ44D3niZBWymYeX19/cy5c2snHAQALfed4t5L703OhPc3Us+fRxw80/DXHAE8fr2dIWikRlv5IUllUCOW03GMJIf7a4uA26+0RVzRYBwPAcgE0luToCSqfWENCgcZk28fnYRcPOfG/mjAJwTslT6SjLfBZkotv/3u9XqyrTDyVyZPHYMN69teHMSEezdy+v62NlldMrewZDdu9l/8LVof6HJyP57nk3hxd69ZjsDVOu9xw9vLWWVqii5h0PcriIpMeaQJdwa3HgCX6wW0nYGggyMtEA2xplHUtlsQI6bcxkQsdv9tIW/2JufqWWM0f8YKwocGCepCZHQArOGGPytzQX+RurSyZQzIkLmukgK/OIo1AKBMQC3bxh7y2/H+HIxvP9MKrjiAgWhiX0PUSsWZoELCDhS6KzHTY1/UFdLn1CgwXe1tSoqVHuBVD1jgoDl0ChjMHdLTVn8fbZTa4NSjLgDsVbb2dqJSrjrNh7yh8OKUdqw/EbQivF3rGNPMqkRBcqkwfYzfLDvHylyLnjX5rWx4I/KhxV8frHQqRek5Yh2UC9arVNLiEwIBupOA4wGL1GDc/i92sflsCqBI4R+nZHKokwqLTUvld3DmjUaQzefX8QXo/Glt08hOEgHk5Tth9IL/Mo4puErB8/OgtFKvNsMTo3wt4EUr30xjz6DzPvjB889wrNmJ4NL9cGfTz9rrVbS+eBsw3sbf1A5p6+qlnFdBN55YbLY3ykdSlRovF8uGKkyxdInIbmMXzj2uUZ88aQSnmAc//oKMi6E40F8+NhPhVSpZA+W5iF5Az/ffvwRcSlfEK4rGOjndxYrvhCChVe/e0LLLEv97pMuRK/iU0ut817v0sPK8QUH2nu1VmLcDXSnfYYrlWSiuzQDcuM1/Oxn5JdydK3bQt9jQLq7IRzBZFqZr/I0k0plKwIG723jp47OfLkA9C85wTwXSB/ukiV0BdRqNpbSbj3lAxy8R3iWPfbNAlDnwqlZUWDGyoOPQKiU12c9mSTw+ulVD2D/cuG/RhHDWRXOjrwAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 32,
+      "collar": [
+        98,
+        118,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAnCAAAAACpyA7pAAAFF0lEQVQ4ERXBSYwcVxkA4P9/S63d1dt0z3RPezybM5jYzibAMcYoVogizCl3xHKKcohQxOorHEBCKBfEHQkIB8gBJCIiAkQKJFgmEcMQx7F7xrO3e3qZqe6uqlfvvZ/J9+Hr6+X97rV4T2AyyR4exWk2ddykko5EaelKtH3/icrO6hdKgDd1pTePvbgRx7Wj9/aVcImQcOTOzJSqM23sLPadJx5j+N05N0m6e1E6PRcPRv2DCfNlgkoEeUqy0phzoY4XLwf4bTG3o9YTlUW2dvBAu8aK4pAJm2gkEMu+FHPZ4zdm8Kutbj6NteoL7B3LYhSVi6HncT3u7o7iqbNmeVCIXprHr8P9uUmi84Na12k8slCPfJdzAKPS3sZH+4f+rK1GlZdn8YW0O6tiGFCVry21q77kiADW5CqJtz+888AJ/Av2Zg0voFrYTBidr6+crVSKuQEEQrImV9Okv/vWnoHalVci/FQPoxOnVrhh1sq8XB4qAiBgoE2eTrPx3Tcmmf7eCw6uDMBzF+dXF7yq4NwzlgiJgCyZLFXp8K8n4+5PPg+4MC0V/evVludygUwgnQL6hM1zrcYfDKfb37kMuOA2ouCLTSkYZ0JwIEtEQERgc7L66OM83vzaVcCn/GY1bC8jYyid0E+VpVMIDPIxebq3CcmD568B3nDOFMNymxCIh7VQTaw1OYr03tbhwLl0ifWGk8PLVwG/ic0CX/JN8uFugmFrrcmN0TR9517uV9T43NP8Ya9/4SrgzUnVa87a5E/9cpAluvl0Acna8TAolwK9c292Pu3Ey9cAf75dLJxH8wEu+WjyNHd9idYoDFyHLJjE8N3umeuAv1kvtatAaUAERqcZ+g4jnTM32dONGhhiar3xJQf//JfGskDGLCQ7fafJwffDPNF8862Pi4vNzxUBvFvx9UX89a3WOSRG+v11vuGsPlOX5XrSN/3di4Kbg5JPzPvXQr6GvzvofUYj4miwGA2k06uzwMun1o5H2ikGnAAK9/eOn8EX19x5EpJLnEw0uRETnFtlgTQiMCJGxX/EeBG/JZbmuAyISa4VMc6JBB8bDywwtGTQFl4vRi38pf3o0aLrMAsuQ0JKSNZML7MyRMukH08oeNctOfi397eerAtkWPITS5PjyLGktCrdr3iSC8gN+e+xsxn+fpPWClqD4woy8bRf2B+19H5npXXuGENJFih421918TUlZ9xUIZfCHqeV0d00YcSWq2WZblZ9BsD89VKljL+SY7Y6VoiM1KDuMsrSKYZSItdHR7MuB/COyt3H8BcNTOoqBwDTD6uMIWkAq3PhYrpVqViL8vBM9wr+Yad52ARNhJPRkkvjYUKWQppmW4Mn26FjtDMIYGYR//vOPG0tZIgQJ7aj2yuzVY8K/Tz+2d9/vEBG58Etd+WSxM7xnYd3vpwhJ7J3fnr2B/9RkHbEhh0nz7+icp3r8PZXCgDYAZO/edZyRI742m9ljkiA3Njwh4+S0sby7ecQADsAsNFrEOeMUfzq7cWC4FKKyb+f+r5rtdbyweIqAGAHAJI/Pq4cLoDMzo+erQBnjA/f/cZ5ZvI8w51nJQBgB06tHy5rhzNrsnt36wWOmJgzrZCpNJF3P9uAU/g/DwCyt6tFdDhZNTgaUegQL/otB5KYttufZnAK31xGABq+sVrikpGZ7Kfc89WJsxIJczLZ4s858Al89XoBaHfD3r46j0KAHh/2M3SidllictL/p7x2MYRT/wfAiLeqFsoXbAAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 33,
+      "collar": [
+        100,
+        118,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFU0lEQVQ4ERXBS4xbVxkA4P//z7lP23Ntz9OOk3mQGZqiJIiGEChFRKVKFAXRDUhsWCFRBIINlSrBim5gwwZVqAsWdAcKCySEugkNSkpIo6pV0mboTONxJ/Pw+DH2vX7c1znnJ3wfNv91NHdn+JJ9a7aW5JO9XnvKw4KEhhtnCQVLTnP2m93RNy4KvH/TqXYJDzrzkGXpZ4eDxMkd7Zd7YxHUlp9tdO8sLw/8q2X8Q3u1fTgPLUnFNDtu9QYpiILxJqFYQI3FjbMz9xfd8ufP4StV3F0obh2GJyL+0mD7KFQWezpJLJxqtF3frZ0eraVnzuGrc0+yrvUZJVav4rfGOaBbsBJj55HSOVBQLwbGVUvfw1/0VLFdfgLOflxvTd1yUKpWC4SYRcf9zkFoVT834++Wzc/x2vGphDkGa6vC1pc3SrawJCEwKzV60t5+mFdX5cDYr+K1PSG9UFXj8LR/ue5IBkQkQNDMaXt/896kXGvpCz/FF/enedBzPevcemPZsd0kNYiASFqzSTuHd+8be6wuv4ZXOmGXpHVm9oq3KIVbGYUMCIDC5KxMHO3f7E8i9d0f48utfd/Rq5fzZ4quYLK1AgAEQDbaaBVnH346Dfs/+zb+8G065fKLJ9H3SRhEAkB4CoGN4Uznm71R2P/+t/C1G8Fy2blYIRKEQJIRAAEQiZTRec47k2gYff0K/u5PtbWSs7hCAAjS9bIcEJDQkphOUkAzPJqE02ev4l/eWKnNUGlVMCI6ntS5AUASFO389yibuXBCHw2SSeMa3nqjPudBPcDjrdB4c/UFFwwT8d67R1xysvjsOdUepcF1fP/N8owsLcno1jFrBfYXzzuEhKYbBiUHs057JZjs5f51fPSWbVkNV22OT89RPIndsicRWCvbJjaslUHqHhWvY/PvQ1qqmCRbKJBRWZazYwPnOUt3ENsBaWLEDyrXsXlvx102hmxhQZzZVszSJpXmPHrv3+l88PwZG9F6X13CzUebtYoCkvDRzma//pULRG4pjpR6p7574tKg1ZglsO+eLOKN/ccvSI2ktvsb8ceNqlxmL5hMNYeWyVVQlXnK3gN4gL+dGy8WGBGBpkkONGuDtJQGzKPMLvjEJjfu9mPG17NTxapGIuYkYr/oABrb5EiIwAgAGSv/dinC1xfik4FiItAsLAIWBoo6ZCmZCdB1e1leunFqFt/0t/1LqfGkcpCNThk8x4E4yUeui4yotVbOvWQd/xx9Wnoh1QjgSaXjLF3hjEw2Dfa4QC6xNmzc1t4a/u1x0T6pMwBGgdO02HRbpUZ8MCgG5/nQK6HRhkr33Rq+vSPjDUgBmSgbVpz+YTIQtmjMV4UZdkoeGxCFrQrgP7Ab1b0EAQEHhQCMVtEAamWJyKoTzwrQ5D+pRXh7atLB4pQIcMwLwgBopbVWbD017c67kArvg7UMt+7a1v76mEioUbkkk04/UaznHTfc/0/1O6IkIXZCsCrYPHq4+t7ZGElS6rV2xPqcsyrCxfEx7/5q/RWwUSeFT9z1FWzq7UcfXrWALAfo498//4PBO8IcWK0+xMNfn1cMeVbYfUkANgHM1u5SSrYjEf76lpVrBiBHsNr4jdGsU+2HXwXAJgBM3l2JhHQtAf1fdssFi4TvU//gJ8+xNmkmR0trANgEAN4OHRa2i6D/eeO5GSks23ceVF6WzFmSFh9ddQGwCU+ZWwtAwhOsJ7fbcz6BdCaFjYrFepL4n5x+BgCwCf/Xu7NhpOOwiTudsStYODOmPIucTugYL9oAgE14Knt4c/FrueVKbYZ7clGadDooLjuoRmb6xx99wQeA/wGTqs/ClVxDfgAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 34,
+      "collar": [
+        100,
+        119,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAoCAAAAABYnrw8AAAFFUlEQVQ4ER3BSWxcdxkA8O/7L2+ZN28847Hj3RnHdpO4S1JBRSGREKFCQmlz4YQEt6oHOPbWSj1xQOqx4kCh6qlVOVSiqiokJBAVSQ9QEUio49iNiUnG+yxv5q3/7Wvh98NfQ7y9dVkmhys6H59sHhuGige1YKjY/EZnBh7c6swutK/ia5eSnWbV752Rqn043n480jw0YWNURjN18NoLMwfZehqt4hvTg/q9hyiqJFxip920SosQJsw4rg0UiHiy2ekvFJ0I3xjP3n4U84MRDy9sHSoiqXSMJTcKHICrT00vn5K/hD9qTH4ZqsEj62aLY41eWA/jmuW+HQ+HxxnJYLpTHwyn8Xv1ONP+dj0zcTdYvrA4FXscLTlbJv3De5sUi4lODyO8JBG5O148aFTtKyvtms+IHHzN5EXS//Lzceif2acOrishauNcsvPi2nwcSCRyQIgAuiiT4f1PB+HECVzBtSHJyb6/1Hxqacn34jCxDggBEF2lijT/118S4/AHuJiiV6cnFtvrZ3zBA1k6gv8j50xV6NObp6NB/jNsBhNedGZDrE1zzjgiAyL4H+cIdGnzz4t8tPNznJiaacVnnzUNiYIxjgAEhABEDoiUUTtFmu/cwPbq0lTUuozAUXDBEYgIAAHBEHNK2+6gTLvfxvUnF5u+uBhaYMILIigsOEAmJVpjtarMuJtXvYt45cJsnfnnfHKK1+otTA0QIRd4/LB7mvvfmHb9I52s4o+Xmh7OTYLe/EJ78epazBgRMrN9ez8Hqua+u0BHR2UHX48ka81T9umelEbRxPMdxhF5cl9NNmt20LUbkdtJO/imZcFSQHtHK01hqnFaa0vO0BW6ztFqSxY5399fxXePYG4aydW4AVfl2gQBR9AlhlBqyYExwtH2Ofxkk615xAQwdTDGKVSy5jOVK2/zZuLVLz4XI1L17wb++U607BxHun+3+Ft14YVVGzXlaAiP/76XX756+/xZDkB31/H9neWOMsD7/zk3849y4+ETGEUsT9hJrQEGQmadRdjbw7fi8pnUCc5tURJhUGNCQFVpGmUyrAWE1qHYPMZXroWzCRcIoHKDQSQImbWVIQTGEYC0YfLWWfxV2V4vBCGS45ITOMe4KDMHyJE5IGMc8o9m8Hfd7g85ECFHwYhIoQhryViRh8jRUTA0yP4K+OGDoxsOjMOWLYBVhWh4YLVl+dZKgIiWKcvktsLfDug5ripiDBjpNHPQXzHlA2yLOetLcJaAwWPAd/V/v9nOSkBkYEbTw81kNCszFk2usTKLBFkiprbW8eP+qHE2rRAAaFRvgjXlcd6a8gQhO60myBFhqWJ8z8p0dWwAyBVmkaG1ZA0Hzjmjar8trXNiHKX4h6GvWpVGQHO42OKuKEujiTLrc9YoWkJbG95ZPcDtu8GttfkKGWJPHud+KEPU9YVewd7Z+UVMzmjb/P2lDdzN9+7A8yljguvkg3s/vZ7ZOd1Xh+no7W+9rLSxxnL7dIC7AOaz5VQwwbl8+CpNpWpKJ3asoP3LZWuMM3hyNQTcBYCtQU1IZBLkex/6C5GxXiN69MWNn4Cz1hRe7xoA7gJA70+XswAFR1f85uj7gVZe3Z4OXmqDs0bbwfw6AO4CgPusmHWSSwA4+WfWCmJhEjo/y8kZVYredwQA7sLX0j825lBwDpA/Sm0gPA/E5ASSUYXeut4AANwFoN7W/aMXPeScOXey78UeZVntvI9GZ3BzeL1TB/gKJPDQUUwTrhYAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 35,
+      "collar": [
+        98,
+        117,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAAAAACpleexAAAFNUlEQVQ4EQ3BS2xcZxUA4HPO/987987cufP0jF9j10kaGrmy8yhUVZEq0bKkEixAVSWyQWzYIBawygYJJJZskZDYoAJSVQmE2ICqqCxQg4IocZy6mamTOJ6xPZ7xPO7c1/+fQ74Pf4pXDh6+7Q9S6td0/3wyW5io6C2wNRlRsX2lQqMvbu2er97C2zeysbTyuX5gW9ngpG/IZcI04FOoLLeW253g0f710F7Gn1Qqfv/By/S/0WaJFs/74whdP0c91R7EmQ47O7t7/Y1GAX9+Us0+jQNz5uVOrTcRbTKoW8gdiFMWcZqtZjgOSh38McNhf92ZPzVUO/+SGRzXqQI4Nkqy3Ao6lzqtWY6C32+fPW8uEjodh+6jQm2lWatWSgociGfDQf/pufEvr9YnNMB3145M+bEqHS46s+VXVhsl33MVARuTJZPJ8/2HHL5KU1H4VbeAs+eF4Ky50no98HxHERIhQc55dDGZ/fe+8duHxR28nPtLZxdO3fs671a8gp9YwBdICXMej5LJP/cSk6h3cCPWIcya21eDdsPxGl4/AUAEIhRmO4/4yT/68dzexpXMr9hO880mBVppTy2MCCIAAoiwSSS79zBajN/HptOp2zdWl7TWRKSARQQABRBAmA3Yg+508eQdrK5u1b0bm4xKKSREEQYBQEFAYGMBuidm2t3GlWudhr+6gUhak1L8AjAAICoSmxvG02OZP1vBne1WzStuKCKtPc/NYn4BANDTEo0mfgXywzQ9reLbX6mXZbWMBKkuhUUnzTg3IKDOvtg/iqT85k296CeTMn5ns+ZUWwiz/SfilMprG3WylhHGH56xXw4k2b2GF4O4jD9oufVlgvndYYmQRV+6HgALyKTrNholMrNR1bfH4wreKaiXXJDuYr3qQBZF1CiTgGQRekVXDAMLS/y0gr9O9QYBilYESrI0l8BBkThTXjbApZIBJSDdCH97QZuACKBwPDKlSsqlwKU0Rrj3t9O1zcprzYJC3C/gHae0hYAk/U/OH8P6tVtUDis0zPxPIDr4xmsHcbsiQEcr+MFw/gogmlGvs/Pn0evjcMkplmnMhUEzzRlDj3MDeDbCO9e7VxGVdtQiR0gTt+C4js6ZskUKuhgoznOhvRh/oRptRO1qnV4kQl4BER0CQWQmJBQ2VpyPU/zjXnFbs9IFUIgieS6itM6tUiikCHU6zZVz7wj/dJ/f0lZpjUgIxuS5dpbccWwjFWhApGyRo3+f8Xd7a9sqUajLkDHbeVwOlA9ZxtFJUzsI1nAOpfshfnB4OSzMRKFDIHYxXawPZcPOnyhVXBqWPQDLgv5eFT/qP30jnFoEIYVz29h7FhfW3fOxv7WmJpMGISArb9jBv5pUN2aZCAims3VNmclGtljx0DJfTOtKAWrvuIp/KJZHS/OUhdmctqsEBMpmWgCFbfqsGjKQy9N1/M/nlwaVNLZi8zPedLUWA4sZJklKWVIrha4IFJ/NVrB7NPr85WpkRdKBr9I8FafoD18iLGW/jH7YVoIMtcdXOtjj6WG8NTQkOKUHH37te6th4A2b9z477/39W9+1RhikdXJTYQ/Afnp1YJEQUX7zr7p2/OqxOs5y8X/VEmusuGlzC7AHAN1pGCkicvTxz7KqT/O8WlQX/Vs/QmZjbPDlNwuAPQAwf7kxcUkjkXP3o1drKk21ltPj22vC1hgaLu8AYA9eOPhsN9OaCIEe/TusEZj8PL55FcAaY/K994oA2AMAvPv7b29aVxOA8HAUp7kqlrygisImoY95860G/B+Es8egnBJ4QwAAAABJRU5ErkJggg==",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 36,
+      "collar": [
+        98,
+        115,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAnCAAAAABYw1VkAAAFGElEQVQ4EQ3BS4idZxkH8Of/vt/9m3ObM3Pmlsl00gnTmdxqqlUrobSUEnElWBcVBIWuipsWCqbQTaWCK7tSKNKFG7MT3EQKCiKMmNrGDLHNJJk0k7mdmc65fud8t/d9HvP74dqS291ZtYcnFRsmB/udLJN+WLOhTsc0tbAYNY7uXw788BX8usL36Nn2Z7FqcdHZ2+6XGiE8Jxvq6ZlWqx5XH/Yak81v4D07NdiJ9oyJjWr2jva7iXVj5ZSpilTCE7XFxdm7qrv6Y/xsqXn7noqKbDSer98cMlHBk2WhPVuwFQ6ixjONnWT6Lby2MOyoWHd7bb22tWuU44dRna2D3mg8zBizceXCYeK9jR84O63Ctd49ntbthdMLtSjwXRFIOuwfb2/23NNhzfr6ZbyUtefHSdwvgrnwwlrNc7RWCgDZUbeb7N186FbnTHfqClZzc/ogh7irzefmJnxXgwAFgDnvd/vtvx/YZn4y8zpaRJP9Iq6ff3p6JgxiZUhIAYrEssn6o90bvXFWzL6JOce6Xrne+p5b8R1vRnWYCARAxDLnWf7P26Oku/Q+lvwgCE4tn6tAKziBnzJABFLMIsLWPN4YFMf1D3C2PlnFS6d8IkCgNEAEIgILETFz79Y4ycbXsLo8N6HPLRMIICKliAhEIkIgYuHky3I0Hr6Jb51vRn59xRVAaSghEXpCiKCEDdviMB2Mvn4DV9fiQM8saCjlPmFyJhEhpZQZtDvF1BylJ/1h73X8dD5wgzOBwtc9L5psRWMjwqwUb9252yW/eumy0z8YJT/EL2puOF9X48+2S8uIl9cXIVa42Pw31VtVbUat1eL4KP8+fhm4k7Pa3DqenHR4NJJTyy4xc3ZcNBoeWEoTyngneRW/cWh2AlmvGbuK0zSzYaiIbVa6cQRYY0mBDw++i98hW9Ig7TgeZWk+Kp2KS1KmJuj846S6erEuiqjz+SX8KnLPCIjU4F93d/WFK6InwqAoUvrf1lH75/8NXpyzoG7m4/qxv8gg7H36nbnfq/WHV33Pn+0NuXz0XJ74CGGsqH7vDj54ZjhvoCCZzx1S+TQpv5GURIMhu24QaDGM49tzeLd2NjZaayibjq1bgYLrl8zKpuK5WklZWGp/egF/fBBdtI52AWG20A6gwWxJKSiISFkYdP7TxJ8+Vy8XjicCCARaAUqzsay1ErGGiUun3Bzjt8dPnSmIbBQzW1uy9nQwnXbLvBtVlLGWhKzX7/bwUeqcHzMTPEc4G2aL9UHk5YOythV4VV0Sidhwq5jC9UH7Slkwi7goT+rlYWpWQnvwla6tm6ziWIhw+LhZw3XdW/JG1rIoPokaMhwmuRaZjicgw7wKIpJ4dz7Fx614UE8MG5Z0fEqRAmcJmr5Ya8uBFxITVx9c/Bs+GTuPzo+MMbbozFbE0QBIoTDMZSqeR2wk3HjWxRdbjY3LxhrLSdE4IleYjXGnxcrG5tVzLqEsnXG61sJ29ujmeqUUptzoP9x/42IYB+wvJLf1h6N3XBFr8srjF0LCNsnurct9QERU58PjpXB2ZX/HP3hI/M63hbksi4m9F4mwTZR9cimjJxTpB9dUHaR9L+Cvnn43ILEmrTxYWCXCNmH/z94rqQNFEP+vN17woZRD/S9eOwshW5iJjxaeXwux3fvy/lMnzRly8ATJ5p1azQEnw5UVV8HaNPrLT/r3uov4+PDsN7F94/lIOwoEmx/uGzFUnfZrPtjmwQb9yA2Gt/4PaZ/WUc+VhlQAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 37,
+      "collar": [
+        97,
+        114,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAoCAAAAABYnrw8AAAFGElEQVQ4ERXBSWycZxkH8Of/vN86i2fGHu9LHbedOk7TRCW0lLKIAEICIYHEgSPiUvXSqnAv956ROCCqXDiRCgkOcKBFUSpKY5W6SZMQ2tjxkng8mfHYM/PNt7zLQ/v74bf7c0c755u3B6s2Mcn+cT4YqUhP0XERTDyxsaC3P3vi+U74En7dbPxHNfVeHb1oaufB8dh6vubKSRpOVauT0wuNe3vnauNn8OZMLwv3uifeyH7/9Kh73Bu7EuLR2AvyQsKJ2bmnDvS57nm8TpPpfxNyRzaudMY52Gg74T8KvBGRCGbOlGePKY7wi7RRaG22bR4GnRMozw+jWElQDJIks+DF1VLtUIf4kR9wNu4UU7uTST55ZmZiohIpYtjRsLuz3dFqoVnT7Tp+wLmJdq3PRSM4u1avlCMFCMTmeTFsb20l4Wz5cTSDjULV0z55YatxYTqKPI9ZALAUmTH54MNraWhP4ktondipzNXKX51aXFBeNT51BGIQyOTaFsPr/zCZCS9jJfdCqa41vssVX3FcTowQQCCQzYyM7//Vjgb8GmbDyRBPPz2zzIBSrESEBAT6QmEof/R+0D/tvoqnylON6MK6YgazYpCIkIC+5DTp7t1MJ/s/xQvBbLM0d06BodhjIidfIAiBrCF7etAv8s438LNstR4GrYgZyg/LNjPiRASKWbICeZp1evrkIt7oL8deaTlgFhVXK5LkzjkR5lF790E2t94o0kej0Qbe2p8M1Xyd8fBeWp1bm/GtuC/df3d/7Efe5Hdm7ePDvIW371S4OUd2804Q6FyaL60xibPpJ8f16YafH/S/EhafmVW8s+WVln1u31pbjN14mFVnfJC4NEEUKbEuQ0B74yW8929vsUSk/RIR8nFuKjGD7Nhwia1iIxAMHlZw7Qa3LAgAjcYSF3lc9hXZ1BXXt/TKyssTRGQ31/GnO9V1TYB0N/f2T5/9+jyVqrVhod2/pq9dfPFmfS2AUIfx+/D4bA4l2Y34hc32c/97thxMNk4zA/GMK4IJmEIk+RS/erJZN/AVTHpqHMclCuLQGZEsMQgqPkxBdJfxu8PVOVEcsrOD1MWhAscKmsAWBLEuI84/qOOPo6SlAAUha0gCjzjwrCYA7KxTLrcYXp/ClfHOt30nEsUaYh1YqaA2SKyQEkNCJJrzuzmu6E9/SNaSHxrfUS9didirJSe231tQQkIils1OjquHuhUUhghMGFuzJL2KyRPmw2UXAwJxauCAd4bH0/OpEYJAny6M2gM9X84fjKqtxokrMUDO77tF/KVs20tJISSCXm2OzLDXNVSdLZNgL64okJQe2yW896h5PJsUTpwkZrUMZ3WWcAwih3ay4BG5+s7ybdx69/k9r5ISuXxQn47gmTzLdaqds2PMV8mJbf59ZR2ft2/tV5/LSHGivCPj+ca41F+Jcv2W/0aFnbG2+tFPSth2w917F0fse5b57pWVV/RSvS/Vjz/qfPjLSyS2MF4qlxjbRHKjUvi+zwxcvVrNmuWBkYEpNt4MRHShy/e/ViNsE9HjrSUb+gyIefv9JwNmpSLv459/y5ErCsvdbyrCNpGc/uGyijwPBNv9c63mCApD/3sxxBQm+OfGiz6wTYMPdtceXrIR+3CS92/6TcX6KHpmUkGK3L+3Yj4/08Lmzd6Z9dInty843/NEzHCUZ6KUQrOiyKbcHlyO3MFt/Obsy96RsX9T502oFMT0E8+ISeJVn11OB7d+XOc49v8PeK7bM56QjvIAAAAASUVORK5CYII=",
+        "calibratedSpan": 50
+      }
+    },
+    {
+      "source": "avatar_sunny-pompom",
+      "cell": 38,
+      "collar": [
+        98,
+        113,
+        29
+      ],
+      "support": [
+        80,
+        189
+      ],
+      "opticalReference": {
+        "texture": "iVBORw0KGgoAAAANSUhEUgAAACcAAAAoCAAAAABYnrw8AAAFLklEQVQ4EQXBTWwcZxkA4Pf9fuZnZ/bX8a53G8dRbCep4iakoVRVEkSEUC8VqIe2qVo40VslpPbQazlw4YzEoRJCLTdOIKGCekmqKi0kOKgmxCjJOll77bXXu7O7szuzM9/P2+fB9p0H3ejlZvLF8lo8HfdHg2iErUm56nmeX3JKh3u8svLiJcDNrxL2dE099M91gfV2o3k20hUTFrS1orXmPXuy0WzJ6yF+Iv2tRw1Xu3Euh4fHA2Vl6tuyimRpZeXMuvxi51Kl+vwK/nqxE3FvMOXeRK7u7z0ea3CYS5FbdjPkJ56/8uy4Ov7hRfygEDvdUU+wyC6fvR+ZONWOS4oJpSzIsHDihZiS1dfw4/6IT45mNtW0PDg2hFx4LucwTIzKSa4U/aVxgr/CN3sL2h+mpcdp3WT1Vs3zCr5giGk0OO48HXmrNcc7Vh/hK1C0/n4dvw1PiBfWFgqSIUNgTOfT3uHu3Z67XmDD4H18JTJV0SunycXy+ZVK4BABAQIDnc/7R50vDwqN0eTKh3h5ElV1FlTPnq+0CkGFppYACZBZm2XD6X9vx3YG1z7EC5OUA11+7oauOVIEckoEQAAIhkyaxLceJ/HsvZ/jSiYWsfiO2wDGEBkDBAICAksANqOdfyXz7ls3cTVrNsMz1xEYMEBgDACIgMASACjof5tMjl/+BX4vO98Mq1cYIgCiAAAiIABkZMBo3Otks/319/Bn8caCyy54CAyEWzCZsQRI4HLKU2vN5Gk+nVR+iR8drRR4cNLlaMgphWyWk0EkyqOdR9PwcpP6g2nuvYu/b1elV/elutfXslw/tehaQ1x373Uiz1Nw9Zw+HqTe2/jX/7jYCJn6er8k8lyVX1pGS5C1u7XnGjLtHK0Hqjt2buJXd8GtMzvon1p0slliPV8QmXzuhB4YkxsAmnT8N/D+P6kcWMO8gkCTJ5nlEqydE/e55ZQZBIKt/Ke4eQ8bYJgQYjQdeA1thMMg06g3v95bq/3gFCcUm/w0/vlRfckS4+b2wc5+5fs3PCZr0NPe58UD+Vr8cHUBrThk2/gnmJ40DKE7XB90i+uPN4iHMFZ+nGuae0tS5Yal9yf4/mqjTMClQ2k8NnIxBBAsVygnR4WiL4kyw7b3EX9TEqeBGJc2mxk38AGM4HluHAMcGYHKybvdjPGz4e6rYGRJE3ILltCi5POUkDNk6LJxgv4tv4x/fKJuOAqRSR+MUkDCqbLxbD53HGEZUkrWe9A7j3/on6yEc0bIHKZUnlVC7hk9t/8rO8xD0Nagv81a+PkTWK7OgAEhmMQ5qE2xJaKH1fFF0Sn5CKSp2Fkk/Is3glZMhBYgyRdme7M8DEamdirEflT0kCyUd0sxfrrEpicm1lgAO6gFguhogI2qS2D0kQkEWKj8v5zj3b6MlpLcGKKht8ClYKgJiSyRGeeBAMtyzir4ZLu0U6hOyJIaVIoyz3KlrbFEhw+8n1Q5gnG3F1Zb2E6f/rvw4ogAlY7vpBtnCxVwKnye/e23r7/JyZIuHFyTgG2A7NaFATGOFr755OpLkzNm5G9tHcfB7zyjLOlitgGAbQB4yHNgDiKYz/4RCGOJSX+ev/2qUUZbpuonAbANANHdjREXAhk7+vhMLbGyyMR+6aYApawKn131AbANAHYrW9BMSAT8ZrNZZA6JbPdHTWZyo71Hp88xAGwDQNr79Md14lKQTR8MfRfZ3A+aFVRa0f6Xb50TANgGc69Hl/5+jQsugfJoygJnlmhYd0FpM71zfbNxvQzfAbKa1XLTzuDLAAAAAElFTkSuQmCC",
+        "calibratedSpan": 50
+      }
+    }
+  ],
+  "effects": []
+}

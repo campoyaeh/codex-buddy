@@ -6,6 +6,7 @@
 #import <Carbon/Carbon.h>
 #import <QuartzCore/QuartzCore.h>
 FOUNDATION_EXPORT NSString *IMNormalizePlaceholderCandidate(NSString *s);
+FOUNDATION_EXPORT BOOL IMIsKnownComposerPlaceholder(NSString *text);
 FOUNDATION_EXPORT NSRegularExpression *IMRegex(NSString *pattern);
 FOUNDATION_EXPORT NSUInteger IMIndentColumns(NSString *indent);
 FOUNDATION_EXPORT NSUInteger IMListNestingLevel(NSString *indent);
@@ -166,6 +167,8 @@ FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *IMLoadConversationMentions(NS
 FOUNDATION_EXPORT NSDictionary *IMAXRegisterNotifications(AXObserverRef observer, AXUIElementRef app, void *context);
 
 FOUNDATION_EXPORT id IMAXFocusedWindowForPID(pid_t pid);
+FOUNDATION_EXPORT id IMAXFocusedWindowForPIDWithTimeout(pid_t pid, float timeout, AXError *error);
+FOUNDATION_EXPORT BOOL IMAXWindowQueryMatches(id expectedWindow, id queriedWindow, AXError windowError, id focusedElement, id elementWindow, AXError elementError, NSMutableDictionary *record);
 FOUNDATION_EXPORT BOOL IMAXTargetWindowMatches(pid_t pid, id expectedWindow);
 FOUNDATION_EXPORT BOOL IMAXTargetInputIsFocused(pid_t pid, AXUIElementRef expectedElement);
 typedef NS_ENUM(NSInteger, IMAXSubmitResult) {
@@ -181,14 +184,75 @@ FOUNDATION_EXPORT IMAXSubmitResult IMAXSubmitResultForAXError(AXError error);
 FOUNDATION_EXPORT NSInteger IMAXSubmitButtonKindForMetadata(NSString *label, NSString *identifier, NSString *classes);
 FOUNDATION_EXPORT NSInteger IMAXPreferredSubmitButtonIndex(NSArray<NSNumber *> *kinds);
 FOUNDATION_EXPORT BOOL IMAXPressEditMenuItem(pid_t pid, AXUIElementRef input, id window, BOOL paste);
+FOUNDATION_EXPORT BOOL IMAXPressEditMenuItemDetailed(pid_t pid, AXUIElementRef input, id window, BOOL paste, BOOL *attempted);
 FOUNDATION_EXPORT IMAXSubmitResult IMAXPressSubmitButtonDetailed(pid_t pid, AXUIElementRef element, id window, NSMutableDictionary *diagnostic);
 FOUNDATION_EXPORT IMAXSubmitResult IMAXPressSubmitButton(pid_t pid, AXUIElementRef expectedElement, id expectedWindow);
 FOUNDATION_EXPORT NSString *IMAXDraftContextKey(pid_t pid, AXUIElementRef element);
 FOUNDATION_EXPORT NSString *IMAXDraftContextKeyInWorkspace(pid_t pid, AXUIElementRef element, NSString *workspace);
+FOUNDATION_EXPORT NSString *IMAXDraftContextKeyForMetadata(NSString *bundle, pid_t pid, NSString *document, NSString *windowTitle, NSString *webURL, NSString *webTitle, NSString *workspace);
+FOUNDATION_EXPORT BOOL IMAxErrorIsAllowedMissing(AXError error);
+// Retained composer readback when the submit control took keyboard focus.
+FOUNDATION_EXPORT BOOL IMAXFocusIsSubmitForReadback(pid_t pid, AXUIElementRef input, id window, NSString *contextKey, NSString *workspace);
 FOUNDATION_EXPORT AXUIElementRef IMAXCopyResolvedTargetInput(pid_t pid, AXUIElementRef expectedElement, id expectedWindow, NSString *expectedContextKey) CF_RETURNS_RETAINED;
+FOUNDATION_EXPORT AXUIElementRef IMAXCopyResolvedTargetInputInWorkspace(pid_t pid, AXUIElementRef expectedElement, id expectedWindow, NSString *expectedContextKey, NSString *workspace) CF_RETURNS_RETAINED;
+// System IO boundary; acknowledgement policy remains shared by production and fixtures.
+@interface IMAXSubmissionEmptyState : NSObject
+@property(nonatomic, strong) id rawValue;
+@property(nonatomic, strong) id rawCharacterCount;
+@property(nonatomic, strong) NSString *rawPlaceholder;
+@property(nonatomic, copy) NSString *acceptedPlaceholder;
+@property(nonatomic, copy) NSString *rejectCode;
+@property(nonatomic) AXError axError;
+@property(nonatomic) BOOL consumed;
+@end
+@interface IMAXSubmissionReader : NSObject
+@property(nonatomic, strong) NSMutableDictionary *ackDiagnostic;
+@property(nonatomic, copy) NSString *submittedText;
+@property(nonatomic) BOOL codexComposer;
+- (IMAXSubmissionEmptyState *)emptyStateForElement:(id)element;
+- (id)attribute:(CFStringRef)attribute ofElement:(id)element error:(AXError *)error;
+- (id)focusedElementForPID:(pid_t)pid error:(AXError *)error;
+- (id)windowForElement:(id)element error:(AXError *)error;
+- (BOOL)isEditable:(id)element error:(AXError *)error;
+- (NSString *)contextForElement:(id)element pid:(pid_t)pid workspace:(NSString *)workspace error:(AXError *)error;
+- (NSString *)textForElement:(id)element error:(AXError *)error;
+- (NSString *)syncValueForElement:(id)element placeholder:(BOOL *)placeholder error:(AXError *)error;
+- (NSString *)stringForRangeOfElement:(id)element count:(NSUInteger)count error:(AXError *)error;
+- (BOOL)hasBlockingContent:(id)element error:(AXError *)error;
+@end
+// Zero-content acknowledgement diagnostics. Serialization accepts only fixed enums and bounded numbers.
+FOUNDATION_EXPORT NSDictionary *IMAXAckSanitize(NSDictionary *record);
+FOUNDATION_EXPORT NSDictionary *IMAXTxSanitize(NSDictionary *record);
+FOUNDATION_EXPORT NSString *IMAXTxSummary(NSDictionary *record);
+FOUNDATION_EXPORT NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader, id root, IMAXSubmissionEmptyState *state, id node, NSString *value, NSString *role, NSArray *path, NSTimeInterval deadline, NSUInteger budget);
+FOUNDATION_EXPORT NSString *IMAXAckSummary(NSDictionary *record);
+FOUNDATION_EXPORT void IMAXAckReject(NSMutableDictionary *record, NSString *code, AXError error);
+FOUNDATION_EXPORT NSString *IMAXAckValueShape(id value, id count, id placeholder, NSString *submitted);
+FOUNDATION_EXPORT NSString *IMAXAckCountBucket(id count);
+FOUNDATION_EXPORT NSString *IMAXAckScopeName(NSString *key);
+FOUNDATION_EXPORT BOOL IMAXTargetWindowMatchesWithAck(pid_t pid, id expectedWindow, NSMutableDictionary *record);
+FOUNDATION_EXPORT NSString *IMAXAckRefineValueShape(IMAXSubmissionReader *reader, id element, id value, NSString *shape);
+FOUNDATION_EXPORT id IMAXResolveSubmissionReadbackInput(pid_t pid, id original, id window, NSString *contextKey, NSString *workspace, BOOL weakContinuity, IMAXSubmissionReader *reader);
+// Read-only remount resolution for an outgoing write; never focuses or writes.
+FOUNDATION_EXPORT id IMAXResolveSyncTargetInput(pid_t pid, id original, id window, NSString *contextKey, NSString *workspace, IMAXSubmissionReader *reader);
+FOUNDATION_EXPORT BOOL IMAXFocusPreservesSubmissionContinuity(id focus, id original, id window, IMAXSubmissionReader *reader);
+FOUNDATION_EXPORT BOOL IMContainsOnlyRepeatedCopies(NSString *value, NSString *unit);
 FOUNDATION_EXPORT BOOL IMNativeChipTextMatches(NSString *expected, NSString *actual, NSSet<NSString *> *tokens, NSDictionary<NSString *, NSArray<NSString *> *> *aliases);
 FOUNDATION_EXPORT BOOL IMShouldIgnoreSyncReturnRepeat(NSEvent *event, NSTimeInterval elapsed);
 FOUNDATION_EXPORT BOOL IMNormalizedSyncTextMatches(NSString *expected, NSString *actual, NSSet<NSString *> *tokens, NSDictionary<NSString *, NSArray<NSString *> *> *aliases);
 FOUNDATION_EXPORT const int64_t kInputMirrorSyntheticEventMarker;
 
 FOUNDATION_EXPORT NSDictionary *IMAXNotificationResults(AXError (^registrar)(CFStringRef));
+
+@interface InputMirrorController (WorkspaceObservationIO)
+- (NSRunningApplication *)frontmostWorkspaceApplication;
+- (BOOL)canObserveExternalFocus;
+@end
+
+@interface InputMirrorController (ClipboardRecovery)
+@property(nonatomic, readonly) BOOL hasRetainedUserClipboardToRestore;
+- (BOOL)restoreRetainedUserClipboard;
+- (BOOL)syncTargetProcessIsAlive:(pid_t)pid;
+- (BOOL)syncTargetProcessIsTerminated:(pid_t)pid;
+- (void)checkRetainedClipboardTargetTermination;
+@end

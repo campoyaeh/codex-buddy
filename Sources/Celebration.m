@@ -1,6 +1,7 @@
 #import "Celebration.h"
 #import "PanelTheme.h"
-#import "InputMirror.h"
+#import "InputMirrorTheme.h"
+#import "WaitingForemanStage.h"
 
 const CGFloat CelebrationArtworkCornerRadius = 36;
 const NSInteger CelebrationRandomStyle = -1;
@@ -28,6 +29,43 @@ NSRect CelebrationOverlayFrame(NSRect visibleFrame) {
     CGFloat y = MIN(centerY - height / 2, NSMaxY(visibleFrame) - height);
     return NSMakeRect(round(NSMidX(visibleFrame) - width / 2), round(y), round(width), round(height));
 }
+
+NSRect CelebrationFrameAvoidingWindows(NSRect visibleFrame, NSArray<NSValue *> *protectedFrames) {
+    NSRect preferred = CelebrationOverlayFrame(visibleFrame);
+    NSMutableArray<NSValue *> *obstacles = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *xs = [NSMutableArray arrayWithObjects:@(NSMinX(preferred)), @(NSMinX(visibleFrame)), @(NSMaxX(visibleFrame)-NSWidth(preferred)), nil];
+    NSMutableArray<NSNumber *> *ys = [NSMutableArray arrayWithObjects:@(NSMinY(preferred)), @(NSMinY(visibleFrame)), @(NSMaxY(visibleFrame)-NSHeight(preferred)), nil];
+    for (NSValue *window in protectedFrames) {
+        if (NSIsEmptyRect(window.rectValue)) continue;
+        NSRect exclusion = NSInsetRect(window.rectValue,-12,-12);
+        if (!NSIntersectsRect(visibleFrame,exclusion)) continue;
+        [obstacles addObject:[NSValue valueWithRect:exclusion]];
+        [xs addObjectsFromArray:@[@(NSMinX(exclusion)-NSWidth(preferred)), @(NSMaxX(exclusion))]];
+        [ys addObjectsFromArray:@[@(NSMinY(exclusion)-NSHeight(preferred)), @(NSMaxY(exclusion))]];
+    }
+    NSRect best = NSZeroRect;
+    CGFloat bestDistance = CGFLOAT_MAX;
+    for (NSNumber *x in xs) {
+        for (NSNumber *y in ys) {
+            NSRect candidate = NSMakeRect(x.doubleValue,y.doubleValue,NSWidth(preferred),NSHeight(preferred));
+            if (!NSContainsRect(visibleFrame,candidate)) continue;
+            BOOL overlaps = NO;
+            for (NSValue *obstacle in obstacles) {
+                if (NSIntersectsRect(candidate,obstacle.rectValue)) { overlaps = YES; break; }
+            }
+            CGFloat distance = hypot(NSMinX(candidate)-NSMinX(preferred),NSMinY(candidate)-NSMinY(preferred));
+            if (!overlaps && distance < bestDistance) { best = candidate; bestDistance = distance; }
+        }
+    }
+    return best;
+}
+
+@interface CelebrationPanel : NSPanel
+@end
+@implementation CelebrationPanel
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
 
 NSArray<NSString *> *CelebrationMessages(void) {
     static NSArray<NSString *> *messages;
@@ -230,171 +268,205 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     return NSMakePoint(center.x + distance * tanh(dx/150), center.y + distance * 0.65 * tanh(dy/110));
 }
 
+static CGFloat UnitProgress(CGFloat value) { return MIN(1, MAX(0, value)); }
+static CGFloat EaseOut(CGFloat value) { return 1 - pow(1 - UnitProgress(value), 3); }
+
+static NSColor *PrintColor(unsigned rgb) {
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255)/255.0 green:((rgb >> 8) & 255)/255.0 blue:(rgb & 255)/255.0 alpha:1];
+}
+
+static void StrokeLine(NSPoint from, NSPoint to, CGFloat width, NSColor *color) {
+    NSBezierPath *line = [NSBezierPath bezierPath];
+    [line moveToPoint:from]; [line lineToPoint:to];
+    line.lineWidth = width;
+    [color setStroke]; [line stroke];
+}
+
+static void DrawFoilStar(NSPoint center, CGFloat radius, NSColor *color) {
+    NSBezierPath *star = [NSBezierPath bezierPath];
+    for (NSInteger tip = 0; tip < 8; tip++) {
+        CGFloat angle = tip*M_PI_4, r = tip%2 ? radius*0.23 : radius;
+        NSPoint point = NSMakePoint(center.x + r*cos(angle)*0.7, center.y + r*sin(angle));
+        if (tip == 0) [star moveToPoint:point]; else [star lineToPoint:point];
+    }
+    [star closePath]; [color setFill]; [star fill];
+}
+
 @implementation CelebrationView
 - (BOOL)isOpaque { return NO; }
 - (NSString *)completionMessage { return self.message ?: CelebrationMessages().firstObject; }
 
-// Each effect uses normalized time, including its entrance and exit.
+// Reduce Motion and the settings resting frame both show a fully issued ticket.
 - (CGFloat)progress {
-    return self.stillFrame ? 0.5 : MIN(1, MAX(0, (CACurrentMediaTime()-self.startTime)/self.duration));
+    if (self.reducedMotion || self.stillFrame || self.duration <= 0) return 0.65;
+    return UnitProgress((CACurrentMediaTime()-self.startTime)/self.duration);
 }
-- (CGFloat)effectOpacity { return 1; }
 - (NSColor *)accentColor {
-    return self.palette == 1
-        ? [NSColor colorWithCalibratedRed:0.43 green:0.86 blue:0.90 alpha:1]
-        : [NSColor colorWithCalibratedRed:0.98 green:0.77 blue:0.39 alpha:1];
+    const unsigned warm[] = {0xffc16f,0xffce6b,0xffa87d,0xf7b76c,0xffc8a1,0xffb7ad,0xffcf95,0xffbfa0,0xffb991,0xffdc98};
+    const unsigned cool[] = {0x8ee9c9,0xb6e9ce,0x9de5fb,0xaad9f2,0xb6d6ff,0xa4e2eb,0xb9cfff,0x95edda,0xa8e5f5,0x87dfdf};
+    NSUInteger index = (NSUInteger)self.style % 10;
+    return PrintColor(self.palette == 1 ? cool[index] : warm[index]);
 }
-- (NSColor *)inkColor {
-    return [NSColor colorWithCalibratedRed:0.96 green:0.96 blue:0.99 alpha:1];
+- (NSColor *)inkColor { return PrintColor(self.palette == 1 ? 0xe7fff6 : 0xffedcf); }
+- (NSColor *)fieldColor {
+    const unsigned warm[] = {0x563544,0x75482e,0x67394d,0x5f4638,0x5b3958,0x673a43,0x493d61,0x693f48,0x694245,0x4b5150};
+    const unsigned cool[] = {0x184e47,0x2b534b,0x264c60,0x2b4b59,0x354563,0x28515b,0x354565,0x245950,0x214e60,0x195457};
+    return PrintColor((self.palette == 1 ? cool : warm)[(NSUInteger)self.style % 10]);
 }
-- (void)drawGameCard {
-    [[NSColor colorWithCalibratedRed:0.105 green:0.13 blue:0.20 alpha:0.9] setFill];
-    NSRectFill(self.bounds);
-}
-- (void)drawTitle:(NSString *)title at:(NSPoint)center font:(NSFont *)font color:(NSColor *)color {
-    CGFloat maxWidth = MIN(400,self.bounds.size.width*0.72);
-    CGFloat textWidth = [title sizeWithAttributes:@{NSFontAttributeName:font}].width;
-    if (textWidth > maxWidth) font = [NSFontManager.sharedFontManager convertFont:font toSize:font.pointSize*maxWidth/textWidth];
-    NSDictionary *attributes = @{NSFontAttributeName:font,
-        NSForegroundColorAttributeName:[color colorWithAlphaComponent:[self effectOpacity]]};
-    NSSize size = [title sizeWithAttributes:attributes];
-    [title drawAtPoint:NSMakePoint(center.x-size.width/2,center.y-size.height/2) withAttributes:attributes];
-}
+- (void)drawPrintedField:(NSPoint)center time:(CGFloat)t {
+    NSColor *field = self.fieldColor;
+    NSColor *shadow = [field blendedColorWithFraction:0.68 ofColor:PrintColor(0x141823)];
+    NSGradient *gradient = [[NSGradient alloc] initWithStartingColor:[field colorWithAlphaComponent:0.97]
+                                                         endingColor:[shadow colorWithAlphaComponent:0.97]];
+    [gradient drawInRect:self.bounds relativeCenterPosition:NSMakePoint(0.04,0.28)];
 
-- (void)drawPixel {
-    CGFloat opacity = [self effectOpacity];
-    CGFloat p = [self progress];
-    CGFloat reveal = self.reducedMotion ? 1 : MIN(1,p/0.4);
-    NSPoint center = NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds));
-    NSColor *accent = [self accentColor];
-    NSArray<NSString *> *pixels = @[@"000000001",@"000000011",@"100000110",@"110001100",@"011011000",@"001110000",@"000100000"];
-    [[accent colorWithAlphaComponent:opacity] setFill];
-    for (NSInteger row=0;row<7;row++) {
-        for (NSInteger col=0;col<9;col++) {
-            if ([pixels[row] characterAtIndex:col] == '1' && col <= reveal*9)
-                NSRectFill(NSMakeRect(center.x-36+col*8,center.y+60-row*8,7,7));
+    // Halftone along the two margins leaves the centre of the illustration clear.
+    for (NSInteger row = 0; row < 18; row++) {
+        for (NSInteger col = 0; col < 5; col++) {
+            CGFloat x = 18 + col*9 + (row%2)*4, y = 175 + row*14;
+            CGFloat radius = 1.65 - 0.25*col;
+            NSColor *ink = [self.inkColor colorWithAlphaComponent:0.12 - col*0.015];
+            [self drawEllipseAt:NSMakePoint(x,y) width:2*radius height:2*radius color:ink];
+            [self drawEllipseAt:NSMakePoint(600-x,y) width:2*radius height:2*radius color:ink];
         }
     }
-    [self drawTitle:[self completionMessage] at:NSMakePoint(center.x,center.y-21)
-        font:[NSFont monospacedSystemFontOfSize:25 weight:NSFontWeightBold] color:[self inkColor]];
-    NSInteger blocks = (NSInteger)round(reveal*16);
-    for (NSInteger i=0;i<16;i++) {
-        [[accent colorWithAlphaComponent:opacity*(i<blocks ? 0.9 : 0.12)] setFill];
-        NSRectFill(NSMakeRect(center.x-111+i*14,center.y-67,12,7));
+    CGFloat burst = EaseOut((t-0.04)/0.48);
+    CGFloat density = MAX(0.4,self.intensity);
+    for (NSInteger i = 0; i < 48; i++) {
+        CGFloat angle = i*M_PI/24;
+        CGFloat start = 81 + 12*sin(i*2.4) + 19*burst;
+        CGFloat length = (i%4 == 0 ? 37 : 11) * density;
+        CGFloat dx = cos(angle)*1.22, dy = sin(angle)*0.89;
+        StrokeLine(NSMakePoint(center.x+dx*start,center.y+dy*start),
+                   NSMakePoint(center.x+dx*(start+length*burst),center.y+dy*(start+length*burst)),
+                   i%4 == 0 ? 1.55 : 1, [self.accentColor colorWithAlphaComponent:0.2 + 0.2*burst]);
     }
-    for (NSInteger i=0;i<(NSInteger)(16*self.intensity);i++) {
-        CGFloat angle = i*2.39996323;
-        CGFloat distance = 135+(i%4)*16+(self.reducedMotion ? 0 : p*20);
-        [[accent colorWithAlphaComponent:opacity*0.5] setFill];
-        NSRectFill(NSMakeRect(center.x+cos(angle)*distance*1.2,center.y+sin(angle)*distance,4,4));
-    }
-}
-
-- (void)drawPixels:(NSArray<NSString *> *)rows at:(NSPoint)origin size:(CGFloat)size color:(NSColor *)color {
-    [[color colorWithAlphaComponent:[self effectOpacity]] setFill];
-    for (NSUInteger row=0;row<rows.count;row++) {
-        for (NSUInteger column=0;column<rows[row].length;column++) {
-            if ([rows[row] characterAtIndex:column] == '1')
-                NSRectFill(NSMakeRect(origin.x+column*size,origin.y-row*size,size,size));
-        }
+    const NSPoint sparks[] = {{93,340},{146,253},{490,356},{504,237},{448,395},{172,197}};
+    for (NSUInteger i = 0; i < 6; i++) {
+        CGFloat pulse = 0.8 + 0.2*sin((t*2+i*0.37)*M_PI);
+        DrawFoilStar(sparks[i], (i%2 ? 6 : 12)*pulse*density, [self.inkColor colorWithAlphaComponent:0.78]);
     }
 }
-- (void)drawCoinAt:(NSPoint)point size:(CGFloat)size motion:(CGFloat)motion {
-    CGFloat stretch = self.reducedMotion ? 1 : 0.35+0.65*fabs(cos(motion*M_PI*3));
+- (void)drawClassicBadge:(NSPoint)c time:(CGFloat)t {
+    CGFloat arrival = EaseOut(t/0.32);
     [NSGraphicsContext saveGraphicsState];
     NSAffineTransform *transform = [NSAffineTransform transform];
-    [transform translateXBy:point.x yBy:point.y];
-    [transform scaleXBy:stretch yBy:1];
+    [transform translateXBy:c.x yBy:c.y - 24*(1-arrival)];
+    [transform rotateByDegrees:(self.style == 2 ? -15 : -7)*(1-arrival)];
+    [transform scaleBy:0.72 + 0.28*arrival];
     [transform concat];
-    [self drawPixels:@[@"00111100",@"01111110",@"11111111",@"11111111",@"11111111",@"11111111",@"01111110",@"00111100"]
-        at:NSMakePoint(-4*size,4*size) size:size color:[self accentColor]];
-    [self drawPixels:@[@"11",@"10",@"11",@"01",@"11"] at:NSMakePoint(-size,2*size) size:size
-        color:[NSColor colorWithCalibratedRed:0.36 green:0.22 blue:0.08 alpha:1]];
+
+    // An offset die impression and a fluted edge give the medal a printed profile.
+    NSBezierPath *rim = [NSBezierPath bezierPath];
+    for (NSInteger i=0; i<144; i++) {
+        CGFloat angle = i*M_PI/72;
+        CGFloat r = 79 + 1.6*cos(angle*36);
+        NSPoint point = NSMakePoint(r*cos(angle),r*sin(angle));
+        if (!i) [rim moveToPoint:point]; else [rim lineToPoint:point];
+    }
+    [rim closePath];
+    [NSGraphicsContext saveGraphicsState];
+    NSAffineTransform *offset = [NSAffineTransform transform];
+    [offset translateXBy:0 yBy:-7]; [offset concat];
+    [[self.accentColor blendedColorWithFraction:0.6 ofColor:self.fieldColor] setFill]; [rim fill];
+    [NSGraphicsContext restoreGraphicsState];
+    [self.accentColor setFill]; [rim fill];
+    NSBezierPath *face = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(-69,-69,138,138)];
+    [[self.inkColor colorWithAlphaComponent:0.5] setFill]; [face fill];
+    [self.fieldColor setStroke]; face.lineWidth = 1.6; [face stroke];
+    NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(-63,-63,126,126)];
+    CGFloat dash[] = {2.5,5}; [ring setLineDash:dash count:2 phase:0];
+    [[self.fieldColor colorWithAlphaComponent:0.55] setStroke]; ring.lineWidth = 1; [ring stroke];
+
+    NSColor *ink = self.fieldColor;
+    if (self.style == 0) {
+        NSArray<NSString *> *rows = @[@"000000001", @"000000011", @"000000110", @"100001100", @"110011000", @"011110000", @"001100000"];
+        CGFloat cut = EaseOut(t/0.4)*9;
+        [ink setFill];
+        for (NSUInteger row=0; row<rows.count; row++)
+            for (NSUInteger column=0; column<9 && column<cut; column++)
+                if ([rows[row] characterAtIndex:column]=='1') NSRectFill(NSMakeRect(-40.0+column*9.0,24.0-row*9.0,9,9));
+    } else if (self.style == 2) {
+        // The rocket climbs into the die impression and leaves a tapered exhaust.
+        [NSGraphicsContext saveGraphicsState];
+        NSAffineTransform *flight = [NSAffineTransform transform];
+        CGFloat lift = 22*(1-EaseOut(t/0.48));
+        [flight translateXBy:-lift yBy:-lift]; [flight rotateByDegrees:-34]; [flight concat];
+        NSBezierPath *body = [NSBezierPath bezierPath];
+        [body moveToPoint:NSMakePoint(0,49)];
+        [body curveToPoint:NSMakePoint(17,-11) controlPoint1:NSMakePoint(15,37) controlPoint2:NSMakePoint(20,9)];
+        [body lineToPoint:NSMakePoint(31,-35)]; [body lineToPoint:NSMakePoint(13,-28)];
+        [body lineToPoint:NSMakePoint(-13,-28)]; [body lineToPoint:NSMakePoint(-31,-35)];
+        [body lineToPoint:NSMakePoint(-17,-11)];
+        [body curveToPoint:NSMakePoint(0,49) controlPoint1:NSMakePoint(-20,9) controlPoint2:NSMakePoint(-15,37)];
+        [ink setFill]; [body fill];
+        [self drawEllipseAt:NSMakePoint(0,13) width:14 height:14 color:self.inkColor];
+        for (NSInteger i=-1; i<=1; i++) {
+            CGFloat x = i*7;
+            StrokeLine(NSMakePoint(x,-33),NSMakePoint(x,-43-(1-labs(i))*8),3,self.fieldColor);
+        }
+        [NSGraphicsContext restoreGraphicsState];
+    } else if (self.style == 3) {
+        CGFloat open = EaseOut((t-0.07)/0.35);
+        [ink setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(-37,-30,74,36) xRadius:4 yRadius:4] fill];
+        [NSGraphicsContext saveGraphicsState];
+        NSAffineTransform *hinge = [NSAffineTransform transform];
+        [hinge translateXBy:-37 yBy:9]; [hinge rotateByDegrees:open*14]; [hinge concat];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0,0,74,18) xRadius:6 yRadius:6] fill];
+        [NSGraphicsContext restoreGraphicsState];
+        [self.inkColor setFill]; NSRectFill(NSMakeRect(-5,-10,10,12));
+        DrawFoilStar(NSMakePoint(13,39),11*open,ink);
+    } else {
+        NSString *symbolName = self.style == 1 ? @"dollarsign.circle.fill" : @"star.fill";
+        NSImage *symbol = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
+        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:68 weight:NSFontWeightSemibold];
+        symbol = [symbol imageWithSymbolConfiguration:[config configurationByApplyingConfiguration:
+            [NSImageSymbolConfiguration configurationWithHierarchicalColor:ink]]];
+        NSSize size = symbol.size;
+        CGFloat scale = 84/MAX(1,MAX(size.width,size.height));
+        NSRect glyph = NSMakeRect(-size.width*scale/2,-size.height*scale/2,size.width*scale,size.height*scale);
+        if (self.style == 1) {
+            NSAffineTransform *flip = [NSAffineTransform transform];
+            [flip scaleXBy:0.34+0.66*EaseOut(t/0.43) yBy:1]; [flip concat];
+        }
+        [symbol drawInRect:glyph];
+    }
     [NSGraphicsContext restoreGraphicsState];
 }
-- (void)drawCoins {
-    NSPoint center = NSMakePoint(NSMidX(self.bounds),NSMidY(self.bounds));
-    CGFloat motion = self.reducedMotion ? 0.5 : [self progress];
-    for (NSInteger i=0;i<8;i++) {
-        CGFloat x = center.x+(i-3.5)*44;
-        CGFloat y = center.y+100-fmod(motion*150+i*31,150);
-        [self drawCoinAt:NSMakePoint(x,y) size:2.5 motion:motion+i*0.17];
+- (void)drawReceiptAtTime:(CGFloat)t {
+    CGFloat reveal = EaseOut(t/0.36);
+    [NSGraphicsContext saveGraphicsState];
+    NSAffineTransform *feed = [NSAffineTransform transform];
+    [feed translateXBy:0 yBy:-39*(1-reveal)];
+    [feed concat];
+    NSColor *stock = PrintColor(self.palette == 1 ? 0xe3f3ec : 0xffefd7);
+    NSColor *ink = PrintColor(self.palette == 1 ? 0x173e40 : 0x422c2e);
+    NSBezierPath *paper = [NSBezierPath bezierPath];
+    [paper moveToPoint:NSMakePoint(0,-1)];
+    [paper lineToPoint:NSMakePoint(0,150)];
+    for (NSInteger x=0; x<600; x+=12) {
+        [paper lineToPoint:NSMakePoint(x+6,146.5)];
+        [paper lineToPoint:NSMakePoint(x+12,150)];
     }
-    [self drawCoinAt:NSMakePoint(center.x,center.y+15) size:9 motion:motion];
-    [self drawTitle:[self completionMessage] at:NSMakePoint(center.x,center.y-95)
-        font:[NSFont systemFontOfSize:29 weight:NSFontWeightBold] color:[self inkColor]];
-}
-- (void)drawRocket {
-    NSPoint center = NSMakePoint(NSMidX(self.bounds),NSMidY(self.bounds));
-    CGFloat motion = self.reducedMotion ? 0.5 : [self progress];
-    CGFloat lift = self.reducedMotion ? 15 : 60*(1-pow(1-motion,2));
-    CGFloat x = center.x-40, y = center.y+50+lift;
-    NSColor *body = [NSColor colorWithCalibratedRed:0.42 green:0.50 blue:0.69 alpha:1];
-    [self drawPixels:@[@"00011000",@"00111100",@"00111100",@"01111110",@"01111110",@"01111110",@"11111111",@"11011011"]
-        at:NSMakePoint(x,y) size:10 color:body];
-    [self drawPixels:@[@"11",@"11"] at:NSMakePoint(center.x-10,y-30) size:10 color:[self accentColor]];
-    CGFloat flame = self.reducedMotion ? 12 : 10+8*pow(sin(motion*30),2);
-    [[self.accentColor colorWithAlphaComponent:[self effectOpacity]] setFill];
-    NSRectFill(NSMakeRect(center.x-10,y-80-flame,20,flame));
-    for (NSInteger i=0;i<18;i++) {
-        CGFloat offset = self.reducedMotion ? 0 : fmod(motion*150+i*17,160);
-        CGFloat starX = center.x+sin(i*127.1)*165;
-        CGFloat starY = center.y+100-offset;
-        [[self.accentColor colorWithAlphaComponent:[self effectOpacity]*0.65] setFill];
-        NSRectFill(NSMakeRect(starX,starY,3,7));
-    }
-    [self drawTitle:[self completionMessage] at:NSMakePoint(center.x,center.y-100)
-        font:[NSFont systemFontOfSize:29 weight:NSFontWeightBold] color:[self inkColor]];
-}
-- (void)drawChest {
-    NSPoint center = NSMakePoint(NSMidX(self.bounds),NSMidY(self.bounds));
-    CGFloat motion = self.reducedMotion ? 0.7 : [self progress];
-    CGFloat opening = self.reducedMotion ? 1 : MIN(1,MAX(0,(motion-0.12)/0.25));
-    CGFloat opacity = [self effectOpacity];
-    NSColor *wood = [NSColor colorWithCalibratedRed:0.56 green:0.26 blue:0.12 alpha:1];
-    [self drawPixels:@[@"11111111111111",@"11111111111111",@"11111111111111",@"11111111111111",@"11111111111111",@"11111111111111"]
-        at:NSMakePoint(center.x-70,center.y+5) size:10 color:wood];
-    [[self.accentColor colorWithAlphaComponent:opacity] setFill];
-    NSRectFill(NSMakeRect(center.x-70,center.y-55,140,10));
-    NSRectFill(NSMakeRect(center.x-60,center.y-45,10,50));
-    NSRectFill(NSMakeRect(center.x+50,center.y-45,10,50));
-    [self drawPixels:@[@"01111111111110",@"11111111111111",@"11111111111111",@"11111111111111"]
-        at:NSMakePoint(center.x-70,center.y+45+opening*38) size:10 color:wood];
-    [[self.accentColor colorWithAlphaComponent:opacity] setFill];
-    NSRectFill(NSMakeRect(center.x-70,center.y+15+opening*38,140,10));
-    NSRectFill(NSMakeRect(center.x-10,center.y-15,20,25));
-    for (NSInteger i=0;i<7;i++) {
-        CGFloat angle = M_PI*(0.12+i*0.125);
-        CGFloat distance = opening*(75+i%3*20);
-        [self drawCoinAt:NSMakePoint(center.x+cos(angle)*distance,center.y+30+sin(angle)*distance) size:2.2 motion:motion+i];
-    }
-    [self drawTitle:[self completionMessage] at:NSMakePoint(center.x,center.y-105)
-        font:[NSFont systemFontOfSize:29 weight:NSFontWeightBold] color:[self inkColor]];
-}
-- (void)drawLevelUp {
-    NSPoint center = NSMakePoint(NSMidX(self.bounds),NSMidY(self.bounds));
-    CGFloat motion = self.reducedMotion ? 0.6 : [self progress];
-    CGFloat growth = self.reducedMotion ? 1 : 0.65+0.35*MIN(1,motion/0.3);
-    CGFloat size = 10*growth;
-    [self drawPixels:@[@"000010000",@"000111000",@"111111111",@"011111110",@"001111100",@"011111110",@"011101110",@"110000011"]
-        at:NSMakePoint(center.x-4.5*size,center.y+80) size:size color:[self accentColor]];
-    [self drawPixels:@[@"00100",@"01110",@"11111",@"00100"]
-        at:NSMakePoint(center.x-15,center.y+118) size:6 color:[self inkColor]];
-    for (NSInteger i=0;i<20;i++) {
-        CGFloat angle = i*M_PI*2/20;
-        CGFloat radius = 65+(self.reducedMotion ? 0 : motion*60);
-        [[self.accentColor colorWithAlphaComponent:[self effectOpacity]*(1-i%3*0.15)] setFill];
-        NSRectFill(NSMakeRect(center.x+cos(angle)*radius,center.y+40+sin(angle)*radius*0.7,5,5));
-    }
-    NSInteger filled = self.reducedMotion ? 18 : MIN(18,(NSInteger)(motion*45));
-    for (NSInteger i=0;i<18;i++) {
-        [[self.accentColor colorWithAlphaComponent:[self effectOpacity]*(i<filled ? 1 : 0.15)] setFill];
-        NSRectFill(NSMakeRect(center.x-108+i*12,center.y-38,10,8));
-    }
-    [self drawTitle:[self completionMessage] at:NSMakePoint(center.x,center.y-82)
-        font:[NSFont systemFontOfSize:29 weight:NSFontWeightBold] color:[self inkColor]];
-}
+    [paper lineToPoint:NSMakePoint(600,-1)]; [paper closePath];
+    [stock setFill]; [paper fill];
 
+    CGFloat inset = 36;
+    NSDictionary *label = @{NSFontAttributeName:[NSFont systemFontOfSize:17 weight:NSFontWeightSemibold], NSForegroundColorAttributeName:ink};
+    NSBezierPath *check = [NSBezierPath bezierPath];
+    [check moveToPoint:NSMakePoint(inset,103)];
+    [check lineToPoint:NSMakePoint(inset+5,98)]; [check lineToPoint:NSMakePoint(inset+15,110)];
+    check.lineWidth = 2.8; check.lineJoinStyle=NSLineJoinStyleRound; check.lineCapStyle=NSLineCapStyleRound;
+    [ink setStroke]; [check stroke];
+    [@"任务完成" drawAtPoint:NSMakePoint(inset+24,92) withAttributes:label];
+    NSString *title = [self completionMessage];
+    NSFont *font = [NSFont systemFontOfSize:40 weight:NSFontWeightHeavy];
+    CGFloat width = [title sizeWithAttributes:@{NSFontAttributeName:font}].width;
+    if (width > 600-2*inset) font = [NSFont systemFontOfSize:font.pointSize*(600-2*inset)/width weight:NSFontWeightHeavy];
+    [title drawAtPoint:NSMakePoint(inset,28) withAttributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:ink}];
+    [NSGraphicsContext restoreGraphicsState];
+}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (self.pointerTracking) [self removeTrackingArea:self.pointerTracking];
@@ -420,8 +492,7 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(point.x-width/2,point.y-height/2,width,height)] fill];
 }
 - (void)drawSparkleAt:(NSPoint)point size:(CGFloat)size color:(NSColor *)color {
-    [self drawPixels:@[@"00100",@"00100",@"11111",@"00100",@"00100"]
-        at:NSMakePoint(point.x-2.5*size, point.y+1.5*size) size:size color:color];
+    DrawFoilStar(point, size*3.5, color);
 }
 - (void)drawPawAt:(NSPoint)point scale:(CGFloat)scale color:(NSColor *)color {
     [self drawEllipseAt:point width:66*scale height:45*scale color:color];
@@ -547,47 +618,40 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
         [self drawSparkleAt:light size:4 color:water];
     }
 }
-- (void)drawInteractiveEffect {
-    NSValue *pointer = self.reducedMotion ? nil : [self pointerInEffect];
-    CGFloat time = self.reducedMotion ? 0.32 : [self progress];
-    NSPoint center = NSMakePoint(NSMidX(self.bounds),NSMidY(self.bounds)+22);
+- (void)drawRect:(NSRect)dirtyRect {
+    NSPoint center = NSMakePoint(300,295);
+    CGFloat time = self.progress;
+    NSValue *pointer = InteractiveStyle(self.style) && !self.reducedMotion ? [self pointerInEffect] : nil;
+    [NSGraphicsContext saveGraphicsState];
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:CelebrationArtworkCornerRadius yRadius:CelebrationArtworkCornerRadius] addClip];
+    [self drawPrintedField:center time:time];
     switch (self.style) {
         case 5: [self drawPawStampAt:center time:time pointer:pointer]; break;
         case 6: [self drawConstellationAt:center time:time pointer:pointer]; break;
         case 7: [self drawBubblesAt:center time:time pointer:pointer]; break;
         case 8: [self drawPaperPlaneAt:center time:time pointer:pointer]; break;
         case 9: [self drawFishAt:center time:time pointer:pointer]; break;
-    }
-    [self drawTitle:[self completionMessage] at:NSMakePoint(center.x,center.y-115)
-        font:[NSFont systemFontOfSize:29 weight:NSFontWeightBold] color:self.inkColor];
-}
-- (void)drawRect:(NSRect)dirtyRect {
-    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
-    CGContextSaveGState(context);
-    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:CelebrationArtworkCornerRadius yRadius:CelebrationArtworkCornerRadius] addClip];
-    CGContextBeginTransparencyLayer(context,NULL);
-    [self drawGameCard];
-    switch (self.style) {
-        case 1: [self drawCoins]; break;
-        case 2: [self drawRocket]; break;
-        case 3: [self drawChest]; break;
-        case 4: [self drawLevelUp]; break;
-        case 0: [self drawPixel]; break;
-        default: [self drawInteractiveEffect]; break;
+        default: [self drawClassicBadge:center time:time]; break;
     }
     if (self.mascotID.length) {
-        DrawMascot(self.mascotID,NSMakeRect(34,350,68,68),@"completed");
+        DrawMascot(self.mascotID,NSMakeRect(34,397,40,40),@"completed");
         NSString *name = MascotDefinition(self.mascotID)[@"name"];
-        [name drawAtPoint:NSMakePoint(116,390) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:16 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:[self inkColor]}];
-        [@"本轮忙碌已收尾，成果等你查收" drawAtPoint:NSMakePoint(116,367) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],NSForegroundColorAttributeName:[[self inkColor] colorWithAlphaComponent:0.6]}];
+        [name drawAtPoint:NSMakePoint(82,405) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:17 weight:NSFontWeightMedium],NSForegroundColorAttributeName:self.inkColor}];
     }
-    CGContextEndTransparencyLayer(context);
-    CGContextRestoreGState(context);
+    NSString *styleName = CelebrationStyleTitles()[(NSUInteger)self.style % CelebrationStyleTitles().count];
+    NSDictionary *type = @{NSFontAttributeName:[NSFont systemFontOfSize:16 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName:self.accentColor};
+    CGFloat width = [styleName sizeWithAttributes:type].width;
+    [styleName drawAtPoint:NSMakePoint(563-width,405) withAttributes:type];
+    [self drawReceiptAtTime:time];
+    [NSGraphicsContext restoreGraphicsState];
 }
 
 @end
 
-@interface CelebrationController ()
+@interface CelebrationController () <NSPopoverDelegate>
+@property(strong) NSPopover *partnerPreview;
+@property(weak) WaitingForemanStage *partnerPreviewStage;
 @property NSInteger lastStyle;
 @property(strong) NSTextField *interactionHint;
 @property(weak) NSPopUpButton *themeControl;
@@ -619,9 +683,11 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     NSInteger style = CelebrationPlaybackStyle([self.settings[@"style"] integerValue], self.lastStyle);
     self.lastStyle = style;
     CFTimeInterval start = CACurrentMediaTime();
+    NSArray<NSValue *> *protectedFrames = self.protectedWindowFrames ? self.protectedWindowFrames() : @[];
     for (NSScreen *display in screens) {
-        NSRect frame = CelebrationOverlayFrame(display.visibleFrame);
-        NSPanel *overlay = [[NSPanel alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+        NSRect frame = CelebrationFrameAvoidingWindows(display.visibleFrame, protectedFrames);
+        if (NSIsEmptyRect(frame)) continue;
+        NSPanel *overlay = [[CelebrationPanel alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
         overlay.backgroundColor = NSColor.clearColor;
         overlay.opaque = NO;
         overlay.alphaValue = 1;
@@ -629,7 +695,7 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
         overlay.ignoresMouseEvents = YES;
         overlay.hidesOnDeactivate = NO;
         overlay.releasedWhenClosed = NO;
-        overlay.level = NSStatusWindowLevel;
+        overlay.level = NSFloatingWindowLevel - 1;
         overlay.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorIgnoresCycle;
         CelebrationView *view = [[CelebrationView alloc] initWithFrame:NSMakeRect(0,0,NSWidth(frame),NSHeight(frame))];
         [view setBoundsSize:NSMakeSize(600,460)];
@@ -656,8 +722,13 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
         CelebrationController *owner = weakSelf;
         CelebrationView *first = (CelebrationView *)owner.overlays.firstObject.contentView.subviews.lastObject;
         if (!first || CACurrentMediaTime()-first.startTime >= first.duration) { [owner stop]; return; }
-        for (NSPanel *overlay in owner.overlays)
-            [overlay.contentView.subviews.lastObject setNeedsDisplay:YES];
+        for (NSPanel *overlay in owner.overlays) {
+            CelebrationView *art = (CelebrationView *)overlay.contentView.subviews.lastObject;
+            if (art.reducedMotion) continue;
+            CFTimeInterval remaining = art.duration - (CACurrentMediaTime()-art.startTime);
+            overlay.alphaValue = UnitProgress(remaining / MIN(0.24, art.duration*0.14));
+            [art setNeedsDisplay:YES];
+        }
     }];
     [NSRunLoop.mainRunLoop addTimer:self.animationTimer forMode:NSRunLoopCommonModes];
 }
@@ -677,7 +748,8 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     if ([sender isKindOfClass:NSPopUpButton.class]) {
         NSInteger index = [(NSPopUpButton *)sender indexOfSelectedItem];
         if (index < 0) return;
-        self.settings[key] = @([key isEqual:@"style"] ? index - 1 : index);
+        if ([key isEqual:@"inputMirrorStyle"]) self.settings[key] = @([(NSPopUpButton *)sender selectedTag]);
+        else self.settings[key] = @([key isEqual:@"style"] ? index - 1 : index);
     }
     else if ([sender isKindOfClass:NSButton.class]) self.settings[key] = @([(NSButton *)sender state] == NSControlStateValueOn);
     else self.settings[key] = @(sender.doubleValue);
@@ -830,7 +902,76 @@ static NSPoint FollowPointer(NSPoint center, NSValue *pointer, CGFloat distance)
     }];
     [NSRunLoop.mainRunLoop addTimer:self.previewTimer forMode:NSRunLoopCommonModes];
 }
-- (void)windowWillClose:(NSNotification *)notification { [self stopPreview]; }
+- (NSViewController *)buildPartnerPreviewController {
+    NSViewController *controller = [NSViewController new];
+    controller.view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,384,156)];
+    NSString *role = self.settings[@"mascotID"];
+    CGFloat height = ForemanStageHeightForMascot(role);
+    WaitingForemanStage *stage = [[WaitingForemanStage alloc]
+        initWithFrame:NSMakeRect(12,10+(100-height)/2,360,height) mascotID:role];
+    stage.settingsPreview = YES;
+    self.partnerPreviewStage = stage;
+    [controller.view addSubview:stage];
+
+    NSTextField *label = [NSTextField labelWithString:@"预览伙伴"];
+    label.frame = NSMakeRect(14,123,66,19);
+    [controller.view addSubview:label];
+    NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(82,118,146,28) pullsDown:NO];
+    for (NSDictionary *item in AllMascotCatalog()) {
+        NSMenuItem *option = [[NSMenuItem alloc] initWithTitle:item[@"name"] action:NULL keyEquivalent:@""];
+        option.representedObject = item[@"id"];
+        [picker.menu addItem:option];
+        if ([item[@"id"] isEqual:role]) [picker selectItem:option];
+    }
+    picker.accessibilityLabel = @"预览伙伴";
+    picker.target = self;
+    picker.action = @selector(changePreviewPartner:);
+    [controller.view addSubview:picker];
+
+    NSButton *next = [NSButton buttonWithTitle:@"下一个动作" target:stage action:@selector(nextPair:)];
+    next.frame = NSMakeRect(257,118,114,28);
+    [controller.view addSubview:next];
+    return controller;
+}
+- (void)showPartnerPreview:(NSButton *)sender {
+    if (self.partnerPreview.shown) {
+        [self dismissPartnerPreview];
+        return;
+    }
+    NSViewController *controller = [self buildPartnerPreviewController];
+    NSPopover *popover = [NSPopover new];
+    popover.contentViewController = controller;
+    popover.behavior = NSPopoverBehaviorTransient;
+    popover.delegate = self;
+    self.partnerPreview = popover;
+    [popover showRelativeToRect:sender.bounds ofView:sender preferredEdge:NSMinYEdge];
+}
+- (void)changePreviewPartner:(NSPopUpButton *)picker {
+    NSString *role = picker.selectedItem.representedObject;
+    CGFloat height = ForemanStageHeightForMascot(role);
+    self.partnerPreviewStage.frame = NSMakeRect(12,10+(100-height)/2,360,height);
+    self.partnerPreviewStage.mascotID = role;
+}
+- (void)popoverDidShow:(NSNotification *)notification {
+    [self.partnerPreviewStage syncPlayback:nil];
+}
+- (void)dismissPartnerPreview {
+    NSPopover *popover = self.partnerPreview;
+    [self.partnerPreviewStage removeFromSuperview];
+    self.partnerPreviewStage = nil;
+    self.partnerPreview = nil;
+    [popover close];
+}
+- (void)popoverDidClose:(NSNotification *)notification {
+    if (notification.object != self.partnerPreview) return;
+    [self.partnerPreviewStage removeFromSuperview];
+    self.partnerPreviewStage = nil;
+    self.partnerPreview = nil;
+}
+- (void)windowWillClose:(NSNotification *)notification {
+    [self dismissPartnerPreview];
+    [self stopPreview];
+}
 - (void)showSettings:(id)sender {
     if (self.settingsWindow) { [self.settingsWindow makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; [self preview:nil]; return; }
     [self buildSettings];
@@ -861,6 +1002,7 @@ static PanelSurface *SettingsRowDivider(CGFloat x, CGFloat y, CGFloat width) {
 }
 - (void)selectSettingsTab:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)self.settingsTabGroups.count) index = 0;
+    if (index != 0) [self dismissPartnerPreview];
     self.settingsTabControl.selectedSegment = index;
     for (NSInteger t = 0; t < (NSInteger)self.settingsTabGroups.count; t++) {
         BOOL hidden = (t != index);
@@ -995,8 +1137,12 @@ static PanelSurface *SettingsRowDivider(CGFloat x, CGFloat y, CGFloat width) {
     self.mascotDescription = [NSTextField labelWithString:MascotDefinition(self.settings[@"mascotID"])[@"description"]];
     self.mascotDescription.textColor = NSColor.secondaryLabelColor;
     self.mascotDescription.font = [NSFont systemFontOfSize:12];
-    self.mascotDescription.frame = NSMakeRect(44, 256, 692, 18);
+    self.mascotDescription.frame = NSMakeRect(44, 256, 545, 18);
     addToTab(self.mascotDescription, 0);
+    NSButton *previewPartner = [NSButton buttonWithTitle:@"预览提示动画" target:self action:@selector(showPartnerPreview:)];
+    previewPartner.controlSize = NSControlSizeSmall;
+    previewPartner.frame = NSMakeRect(620,252,118,25);
+    addToTab(previewPartner, 0);
     [self syncMascotChoicesUI];
 
     NSTextField *baseHeading = [NSTextField labelWithString:@"基础与外观"];
@@ -1115,9 +1261,15 @@ static PanelSurface *SettingsRowDivider(CGFloat x, CGFloat y, CGFloat width) {
 
     NSPopUpButton *mirrorStyle = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(546, 172, 190, 26) pullsDown:NO];
     [mirrorStyle addItemsWithTitles:InputMirrorStyleTitles()];
+    NSArray<NSNumber *> *styleIDs = InputMirrorStyleIDs();
+    for (NSInteger i = 0; i < mirrorStyle.numberOfItems; i++) {
+        NSMenuItem *item = [mirrorStyle itemAtIndex:i];
+        item.tag = styleIDs[i].integerValue;
+        item.image = IMMirrorStyleSwatch((InputMirrorStyle)item.tag);
+    }
+    mirrorStyle.accessibilityLabel = @"浮窗视觉样式";
     NSInteger savedMirrorStyle = [self.settings[@"inputMirrorStyle"] integerValue];
-    if (savedMirrorStyle < 0 || savedMirrorStyle >= (NSInteger)InputMirrorStyleTitles().count) savedMirrorStyle = 0;
-    [mirrorStyle selectItemAtIndex:savedMirrorStyle];
+    [mirrorStyle selectItemWithTag:IMResolvedMirrorStyle(savedMirrorStyle)];
     mirrorStyle.tag = 9;
     mirrorStyle.target = self;
     mirrorStyle.action = @selector(changeSetting:);
@@ -1207,6 +1359,8 @@ static PanelSurface *SettingsRowDivider(CGFloat x, CGFloat y, CGFloat width) {
     self.previewView.layer.masksToBounds = YES;
     [previewGlass addSubview:self.previewView];
     self.previewView.mascotID = self.settings[@"mascotID"];
+    self.previewView.palette = [self.settings[@"palette"] integerValue];
+    self.previewView.intensity = [self.settings[@"intensity"] doubleValue];
     self.previewView.style = CelebrationPlaybackStyle([self.settings[@"style"] integerValue], CelebrationRandomStyle);
     self.previewView.reducedMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     self.previewView.stillFrame = YES;

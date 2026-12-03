@@ -1,3 +1,4 @@
+#import <objc/runtime.h>
 #define BUDDY_NATIVE_TESTS 1
 #import "../Sources/TaskPanel.m"
 #pragma clang diagnostic push
@@ -5,6 +6,8 @@
 #import "../Sources/InputMirror.m"
 #pragma clang diagnostic pop
 #import "MirrorDomainTests.m"
+#import "MirrorPickerIntentTests.m"
+#import "WaitingForemanTests.m"
 int RunNativeCoreTests(int argc,const char **argv);
 int RunMirrorDomainTests(BOOL bench);
 @interface CelebrationTestView : CelebrationView
@@ -25,6 +28,8 @@ static NSBitmapImageRep *RenderCelebration(CelebrationView *scene) {
     [NSGraphicsContext restoreGraphicsState];
     return card;
 }
+
+#import "CelebrationArtworkTests.m"
 
 @interface SnapshotReadPanel : PanelController
 @end
@@ -69,14 +74,905 @@ static void CheckSnapshotRecovery(void) {
     [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
 }
 
+static void WriteMirrorPanelImage(NSWindow *window, NSString *directory, NSString *name) {
+    NSView *view = window.contentView;
+    [window displayIfNeeded];
+    [view layoutSubtreeIfNeeded];
+    [window.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        NSCAssert([png writeToFile:[directory stringByAppendingPathComponent:name] atomically:YES], @"Could not save %@", name);
+    }];
+}
+
+static void CheckMirrorTypingMotion(NSString *directory) {
+    NSString *data = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    InputMirrorController *mirror = [[InputMirrorController alloc] initWithDataDirectory:data];
+    // Exercise the real editor without putting a key window in front of the user.
+    mirror.previewMode = YES;
+    mirror.panel.alphaValue = 0;
+    [mirror.panel orderBack:nil];
+    InputMirrorTextView *editor = mirror.textView;
+    BOOL reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    NSArray *names = @[@"glass", @"printer", @"kraft", @"blueprint", @"vinyl"];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        InputMirrorStyle style = InputMirrorStyleIDs()[i].integerValue;
+        mirror.style = style;
+        NSString *seed = @"今天的记录";
+        [mirror updateMirroredText:seed selection:NSMakeRange(seed.length, 0) appName:@"动效预览" appIcon:nil];
+        [editor setMarkedText:@"gao" selectedRange:NSMakeRange(3, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        NSCAssert(!editor.typingOverlay.frameTimer, @"Composition is silent");
+        [editor insertText:@"稿" replacementRange:NSMakeRange(NSNotFound, 0)];
+        NSCAssert([editor.string isEqual:@"今天的记录稿"] && [mirror.mirroredText isEqual:editor.string], @"Commit must be immediate");
+        BOOL animated = !reduced && (style == InputMirrorStylePrinter || style == InputMirrorStyleKraft);
+        NSCAssert((editor.typingOverlay.frameTimer != nil) == animated, @"Only the two paper themes animate on commit");
+        if (animated) {
+            IMTypingOverlay *overlay = editor.typingOverlay;
+            NSCAssert(overlay.isFlipped && [overlay hitTest:NSZeroPoint] == nil, @"Overlay must pass through events");
+            for (NSNumber *fraction in @[@0.08, @0.35, @0.64, @0.9]) {
+                overlay.started = CACurrentMediaTime() - overlay.duration * fraction.doubleValue;
+                overlay.needsDisplay = YES;
+                WriteMirrorPanelImage(mirror.panel, directory, [NSString stringWithFormat:@"typing-%@-%02d.png", names[i], (int)(100*fraction.doubleValue)]);
+            }
+            [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.36]];
+            NSCAssert(!overlay.frameTimer && !overlay.superview, @"Idle motion stops and detaches");
+        } else WriteMirrorPanelImage(mirror.panel, directory, [@"typing-" stringByAppendingFormat:@"%@-still.png",names[i]]);
+
+        [mirror updateExternalText:@"今天的记录新稿" selection:NSMakeRange(6, 0) appName:@"动效预览" appIcon:nil continuing:YES];
+        NSCAssert((editor.typingOverlay.frameTimer != nil) == animated, @"Same-target insertion animates");
+        [mirror updateExternalText:@"今天的记录稿" selection:NSMakeRange(5, 0) appName:@"动效预览" appIcon:nil continuing:YES];
+        NSCAssert(!editor.typingOverlay.frameTimer, @"Deletion stops the motion");
+        [mirror updateExternalText:@"其他输入框" selection:NSMakeRange(5, 0) appName:@"动效预览" appIcon:nil continuing:NO];
+        NSCAssert(!editor.typingOverlay.frameTimer, @"New targets stay quiet");
+    }
+    mirror.style = InputMirrorStylePrinter;
+    [mirror updateMirroredText:@"" selection:NSMakeRange(0,0) appName:@"动效预览" appIcon:nil];
+    [editor.undoManager removeAllActions];
+    NSString *batch = @"012345678901234567890123456789👨‍👩‍👦";
+    [editor insertText:batch replacementRange:NSMakeRange(NSNotFound,0)];
+    NSCAssert([editor.string isEqual:batch] && (editor.typingOverlay.frameTimer != nil) == !reduced, @"Large insertion commits immediately");
+    [editor breakUndoCoalescing];
+    [editor.undoManager undo];
+    NSCAssert(!editor.string.length && !editor.typingOverlay.frameTimer, @"One undo restores the buffer and dismisses motion");
+    // Override only the accessibility getter in this isolated test process.
+    Method preference = class_getInstanceMethod(NSWorkspace.class, @selector(accessibilityDisplayShouldReduceMotion));
+    IMP forceReduced = imp_implementationWithBlock(^BOOL(id receiver) { return YES; });
+    IMP original = method_setImplementation(preference, forceReduced);
+    @try {
+        [editor insertText:@"静" replacementRange:NSMakeRange(NSNotFound,0)];
+        NSCAssert([editor.string isEqual:@"静"] && !editor.typingOverlay.frameTimer, @"Reduce Motion keeps the real edit silent");
+    } @finally {
+        method_setImplementation(preference, original);
+        imp_removeBlock(forceReduced);
+    }
+    NSCAssert(IMInsertionEnd(@"aa", @"aaa", NSMakeRange(1,0)) == 1, @"Reported caret disambiguates repeated text");
+    NSCAssert(IMInsertionEnd(@"old", @"other", NSMakeRange(5,0)) == NSNotFound, @"Bulk replacement is silent");
+    [mirror hidePanel];
+    [NSFileManager.defaultManager removeItemAtPath:data error:NULL];
+}
+
+static void CheckLongMirrorViewport(void) {
+    [NSApplication sharedApplication];
+    InputMirrorController *mirror = [InputMirrorController new];
+    mirror.previewMode = YES;
+    NSString *text = [@"一行用于自动换行测试的长文字。\n" stringByPaddingToLength:800
+        withString:@"再写一段测试文字，然后换行。\n" startingAtIndex:0];
+    [mirror updateMirroredText:text selection:NSMakeRange(text.length, 0) appName:@"测试" appIcon:nil];
+    NSScrollView *scroll = mirror.scrollView;
+    NSCAssert(NSMinY(scroll.frame) >= NSMaxY(mirror.historyQuickPill.frame), @"History must have its own space below the editor");
+
+    mirror.syncStatusMessage = IMUnconfirmedSubmissionMessage;
+    [mirror updateHeaderSummaryLabelForText:text];
+    NSRect caret = [mirror.textView mirrorCaretRectAtIndex:text.length];
+    NSCAssert(NSContainsRect(scroll.contentView.documentVisibleRect, caret), @"Showing the warning must keep the last line visible");
+
+    [scroll.contentView scrollToPoint:NSMakePoint(0, 15)];
+    [scroll reflectScrolledClipView:scroll.contentView];
+    NSPoint readingPosition = scroll.contentView.bounds.origin;
+    mirror.syncStatusMessage = nil;
+    [mirror updateHeaderSummaryLabelForText:text];
+    mirror.syncStatusMessage = IMUnconfirmedSubmissionMessage;
+    [mirror updateHeaderSummaryLabelForText:text];
+    NSCAssert(NSEqualPoints(scroll.contentView.bounds.origin, readingPosition), @"Relayout must preserve manual reading position");
+    [mirror stop];
+}
+
+static void RenderMirrorStylePreviews(NSString *directory) {
+    NSCAssert(directory.length, @"Set BUDDY_MIRROR_QA_DIRECTORY for preview images");
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSCAssert([files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL], @"Cannot create snapshot directory");
+    NSString *isolated = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    InputMirrorController *mirror = [[InputMirrorController alloc] initWithDataDirectory:isolated];
+    mirror.previewMode = YES;
+    mirror.inPreviewSample = YES;
+    mirror.targetBundleID = @"com.openai.codex";
+    mirror.targetAppName = @"Codex";
+    [mirror.panel setContentSize:NSMakeSize(548, 144)];
+    NSString *sample = @"$prod-rd 整理这次镜像输入的回归清单。\n先检查候选选择，再确认发送后的草稿状态。";
+    [mirror.confirmedChipSet addObject:@"$prod-rd"];
+    [mirror updateMirroredText:sample selection:NSMakeRange(sample.length, 0) appName:@"Codex"
+                       appIcon:[NSImage imageWithSystemSymbolName:@"text.bubble" accessibilityDescription:nil]];
+    NSArray *names = @[@"glass", @"printer", @"kraft", @"blueprint", @"vinyl"];
+    NSArray<NSNumber *> *styleIDs = InputMirrorStyleIDs();
+    NSCAssert(names.count == styleIDs.count, @"Every selectable style gets a visual proof");
+    for (NSString *mode in @[@"light", @"dark"]) {
+        NSAppearance *appearance = [NSAppearance appearanceNamed:[mode isEqual:@"dark"] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        mirror.panel.appearance = appearance;
+        mirror.skillMenuPanel.appearance = appearance;
+        mirror.historyPanel.appearance = appearance;
+        [appearance performAsCurrentDrawingAppearance:^{
+            for (NSUInteger i = 0; i < names.count; i++) {
+                InputMirrorStyle style = styleIDs[i].integerValue;
+                mirror.style = style;
+                NSCAssert(mirror.style == style && [mirror.textView.string isEqualToString:sample], @"Theme selection must preserve input");
+                WriteMirrorPanelImage(mirror.panel, directory, [NSString stringWithFormat:@"%@-%@.png", names[i], mode]);
+            }
+        }];
+    }
+    mirror.style = InputMirrorStyleBlueprint;
+    mirror.syncStatusMessage = IMUnconfirmedSubmissionMessage;
+    [mirror updateHeaderSummaryLabelForText:sample];
+    NSCAssert(!mirror.sendWarningLabel.hidden && [mirror.sendWarningLabel.stringValue containsString:mirror.syncStatusMessage],
+              @"The full warning must be visible without hovering");
+    WriteMirrorPanelImage(mirror.panel, directory, @"send-unconfirmed.png");
+    [mirror.panel setContentSize:NSMakeSize(kMirrorMinWidth, NSHeight(mirror.cardSurface.bounds))];
+    InputMirrorAttachment *attachment = InputMirrorAttachment.new;
+    attachment.displayName = @"回归清单.txt";
+    attachment.sizeLabel = @"1 KB";
+    [mirror.pendingAttachmentList addObject:attachment];
+    [mirror rebuildAttachmentStripUI];
+    [mirror adjustHeightToFitContentAnimated:NO];
+    NSRect warningFrame = mirror.sendWarningLabel.frame;
+    NSSize measured = [mirror.sendWarningLabel.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(warningFrame), CGFLOAT_MAX)];
+    NSCAssert(NSHeight(warningFrame) >= measured.height && NSMinY(warningFrame) >= NSMaxY(mirror.attachmentScrollView.frame)
+              && NSMinY(mirror.attachmentScrollView.frame) >= NSMaxY(mirror.scrollView.frame)
+              && NSMinY(warningFrame) > NSMaxY(mirror.historyQuickPill.frame), @"Warning must fit at minimum width above attachments, editor and history");
+    WriteMirrorPanelImage(mirror.panel, directory, @"send-unconfirmed-compact.png");
+    mirror.syncStatusMessage = nil;
+    [mirror updateHeaderSummaryLabelForText:sample];
+    NSCAssert(mirror.sendWarningLabel.hidden && [mirror sendWarningHeight] == 0, @"Editing must reclaim the warning space");
+    [mirror.pendingAttachmentList removeAllObjects];
+    [mirror rebuildAttachmentStripUI];
+    [mirror.panel setContentSize:NSMakeSize(548, 144)];
+
+    InputMirrorSkillItem *skill = InputMirrorSkillItem.new;
+    skill.name = @"prod-rd";
+    skill.displayTitle = @"产品研发";
+    skill.summary = @"设计、开发与独立验收";
+    skill.insertPrefix = @"$";
+    skill.symbolName = @"sparkles";
+    skill.itemKind = InputMirrorItemKindSkill;
+    mirror.availableSkillMenuCategories = @[@"all", @"skills"];
+    [mirror rebuildSkillMenuRowsWithFilteredSkills:@[skill] query:@"prod" triggerChar:'@'];
+    WriteMirrorPanelImage(mirror.skillMenuPanel, directory, @"mention-picker.png");
+
+    InputMirrorHistoryEntry *entry = InputMirrorHistoryEntry.new;
+    entry.identifier = @"preview-draft";
+    entry.text = sample;
+    entry.appName = mirror.targetAppName;
+    entry.bundleID = mirror.targetBundleID;
+    entry.updatedAt = NSDate.date.timeIntervalSince1970;
+    [mirror.mutableHistoryEntries addObject:entry];
+    [mirror rebuildHistoryPanelRows];
+    WriteMirrorPanelImage(mirror.historyPanel, directory, @"history.png");
+    // Render transport states after the existing proofs, so their baselines remain independent.
+    [mirror.panel setContentSize:NSMakeSize(kMirrorMinWidth, NSHeight(mirror.cardSurface.bounds))];
+    [mirror.pendingAttachmentList addObject:attachment];
+    [mirror rebuildAttachmentStripUI];
+    NSArray<NSString *> *messages = @[@"无法读取原输入框，草稿已保留", IMUnverifiedWriteMessage, IMConflictingWriteMessage,
+        IMManualHandoffMessage, IMOutstandingClipboardMessage];
+    NSArray<NSString *> *imageNames = @[@"write-not-started.png", @"write-unverified-empty.png", @"write-unverified-conflict.png",
+        @"write-manual-handoff.png", @"write-previous-paste.png"];
+    for (NSUInteger i = 0; i < messages.count; ++i) {
+        mirror.syncStatusMessage = messages[i];
+        [mirror updateHeaderSummaryLabelForText:sample];
+        [mirror adjustHeightToFitContentAnimated:NO];
+        NSCAssert([mirror.countLabel.stringValue hasPrefix:@"!"] &&
+                  mirror.countLabel.cell.cellSize.width <= NSWidth(mirror.countLabel.bounds),
+                  @"Each recovery state has a short, readable title at minimum width");
+        NSRect editor = mirror.scrollView.frame, attachments = mirror.attachmentScrollView.frame;
+        NSRect warning = mirror.sendWarningLabel.frame;
+        CGFloat measuredHeight = 0;
+        NSCAssert(NSWidth(editor) > 0 && NSHeight(editor) > 0 &&
+                  NSMinY(attachments) >= NSMaxY(editor) &&
+                  NSMinY(editor) >= NSMaxY(mirror.historyQuickPill.frame), @"Editor and attachments remain accessible");
+        if (i == 0) {
+            NSCAssert(mirror.sendWarningLabel.hidden, @"No unverified-write warning before a write");
+        } else {
+            measuredHeight = [mirror.sendWarningLabel.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(warning), CGFLOAT_MAX)].height;
+            NSCAssert(!mirror.sendWarningLabel.hidden && [mirror.sendWarningLabel.stringValue containsString:messages[i]] &&
+                      NSContainsRect(mirror.cardSurface.bounds, warning) &&
+                      NSMinY(warning) >= NSMaxY(attachments) && NSHeight(warning) >= measuredHeight,
+                      @"The entire recovery instruction fits above attachments and text");
+        }
+        printf("Recovery layout %s header=%.1f/%.1f warning=%.1f/%.1f editorH=%.1f attachmentGap=%.1f historyGap=%.1f\n",
+               imageNames[i].UTF8String, mirror.countLabel.cell.cellSize.width, NSWidth(mirror.countLabel.bounds),
+               measuredHeight, i ? NSHeight(warning) : 0, NSHeight(editor),
+               NSMinY(attachments) - NSMaxY(editor), NSMinY(editor) - NSMaxY(mirror.historyQuickPill.frame));
+        WriteMirrorPanelImage(mirror.panel, directory, imageNames[i]);
+    }
+    [mirror.pendingAttachmentList removeAllObjects];
+    [mirror rebuildAttachmentStripUI];
+    mirror.syncStatusMessage = nil;
+    [mirror updateHeaderSummaryLabelForText:sample];
+    CelebrationController *settings = [[CelebrationController alloc] initWithDirectory:isolated];
+    settings.settings[@"inputMirrorStyle"] = @2;
+    [settings buildSettings];
+    NSPopUpButton *selector = settings.inputMirrorStyleControl;
+    mirror.style = (InputMirrorStyle)2;
+    NSCAssert(selector.selectedTag == InputMirrorStyleGlass && mirror.style == InputMirrorStyleGlass,
+              @"Settings and editor agree on the fallback for a retired style");
+    NSCAssert(selector.numberOfItems == (NSInteger)names.count, @"Settings must offer each rendered theme");
+    for (NSInteger i = 0; i < selector.numberOfItems; i++) {
+        [selector selectItemAtIndex:i];
+        NSCAssert(selector.selectedItem.image && selector.selectedTag == styleIDs[i].integerValue &&
+                  [selector.titleOfSelectedItem isEqual:InputMirrorStyleTitles()[i]],
+                  @"Each theme must have its own menu title and swatch");
+        [selector sendAction:selector.action to:selector.target];
+        SettingsStore *reloaded = [[SettingsStore alloc] initWithDirectory:isolated];
+        NSCAssert([reloaded.mutableSettings[@"inputMirrorStyle"] isEqual:styleIDs[i]], @"Persisted theme ID changed");
+    }
+    mirror.previewMode = NO;
+    mirror.inPreviewSample = NO;
+    mirror.hasLocalEditsPendingSync = YES;
+    [mirror showPreviewSample];
+    NSCAssert(!mirror.inPreviewSample && [mirror.textView.string isEqual:sample] && !mirror.visible,
+              @"Previewing a theme must leave the hidden editor's pending draft in place");
+    [files removeItemAtPath:isolated error:NULL];
+}
+
+static NSEvent *MirrorPickerKey(unsigned short code, NSString *characters) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0
+                        windowNumber:0 context:nil characters:characters charactersIgnoringModifiers:characters isARepeat:NO keyCode:code];
+}
+
+// Window and keyboard routing are real; only the external app and its AX responses are fixtures.
+@interface UnconfirmedWindowFixture : InputMirrorController
+@end
+@implementation UnconfirmedWindowFixture
+// This retained R2 fixture tests key-window routing only, not AX acknowledgement.
+- (BOOL)pendingSubmissionOwnsTargetFocus:(InputMirrorDraft *)draft { return YES; }
+- (BOOL)syncTargetApplicationIsFrontmost:(pid_t)pid { return YES; }
+- (BOOL)syncWindowMatches:(id)window pid:(pid_t)pid { return [window isEqual:self.targetWindow]; }
+- (id)resolvedSyncInput:(id)element pid:(pid_t)pid window:(id)window { return element; }
+- (BOOL)syncSubmissionWasConsumed:(AXUIElementRef)element pid:(pid_t)pid window:(id)window { return NO; }
+@end
+
+static void CheckUnconfirmedReturnRouting(void) {
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    UnconfirmedWindowFixture *mirror = [[UnconfirmedWindowFixture alloc] initWithDataDirectory:directory];
+    mirror.defaultsKeyPrefix = @"MirrorUnconfirmedFixture";
+    mirror.previewMode = YES;
+    [mirror showPreviewSample];
+    [mirror updateMirroredText:@"待确认消息" selection:NSMakeRange(5, 0) appName:@"Fixture" appIcon:nil];
+    [mirror hidePanel];
+    mirror.inPreviewSample = NO;
+    mirror.previewMode = NO;
+    mirror.targetPID = 999999;
+    mirror.targetBundleID = @"invalid.local.unconfirmed";
+    mirror.targetWindow = @"fixture-window";
+    mirror.targetElement = AXUIElementCreateApplication(mirror.targetPID);
+    mirror.hasLocalEditsPendingSync = YES;
+    mirror.syncAttachmentContext = IMAttachmentReplayContext.new;
+    mirror.syncAttachmentContext.expectedWindow = mirror.targetWindow;
+    mirror.syncAttachmentContext.submissionDispatched = YES;
+    mirror.syncAttachmentContext.phase = IMSyncFocusing;
+    [mirror saveCurrentDraftIfNeeded];
+    InputMirrorDraft *draft = mirror.unsyncedDrafts[[mirror currentDraftKey]];
+    draft.dispatchedPID = mirror.targetPID;
+    draft.dispatchedElement = (__bridge id)mirror.targetElement;
+    draft.dispatchedWindow = mirror.targetWindow;
+    __block BOOL resent = NO;
+    mirror.onSyncBack = ^(NSString *text, BOOL send){ resent = YES; };
+    [mirror failSyncWithMessage:@"未确认清空"];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:0.5];
+    while (!mirror.panel.isKeyWindow && deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+    NSCAssert(mirror.panel.isKeyWindow && mirror.panel.firstResponder == mirror.textView,
+              @"A timed-out submission in the same composer must return the keyboard to the draft");
+    NSEvent *nextReturn = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:mirror.panel.windowNumber context:nil characters:@"\r"
+        charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:kVK_Return];
+    [mirror.panel sendEvent:nextReturn];
+    NSCAssert(!resent && mirror.panel.visible && [mirror.textView.string isEqual:draft.text] &&
+              [mirror.syncStatusMessage isEqualToString:IMUnconfirmedSubmissionMessage], @"Return may only recheck the existing send");
+    [mirror hidePanel];
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+}
+
+// Real AppKit presentation/scheduler/ACK/history; only external client IO is substituted.
+@interface LateAckWindowFixture : InputMirrorController
+@property(nonatomic, strong) FixtureSubmissionReader *reader;
+@property(nonatomic, strong) R9ObservationFront *workspaceFront;
+@property(nonatomic, strong) id focusedWindow;
+@property(nonatomic) BOOL targetApplicationFrontmost;
+@property(nonatomic) NSUInteger submissionRequests;
+@property(nonatomic) NSUInteger returnKeys;
+@property(nonatomic) NSUInteger externalWrites;
+@end
+@implementation LateAckWindowFixture
+- (void)startMonitoring { self.monitoringInput = YES; }
+- (BOOL)canObserveExternalFocus { return YES; }
+- (void)attachObserverForFrontmostApp { }
+- (NSRunningApplication *)frontmostWorkspaceApplication { return (id)self.workspaceFront; }
+- (IMAXSubmissionReader *)submissionAXReader { return self.reader; }
+- (BOOL)syncTargetApplicationIsFrontmost:(pid_t)pid { return self.targetApplicationFrontmost; }
+- (id)focusedSyncWindowForPID:(pid_t)pid { return self.focusedWindow; }
+- (BOOL)syncWindowMatches:(id)window pid:(pid_t)pid { return self.targetApplicationFrontmost && [window isEqual:self.focusedWindow]; }
+- (void)warmCandidatesAsyncForBundleID:(NSString *)bundle appName:(NSString *)name pid:(pid_t)pid force:(BOOL)force { }
+- (void)pushLiveEditsToTarget { self.externalWrites++; }
+- (BOOL)writeSyncText:(NSString *)text element:(AXUIElementRef)element { self.externalWrites++; return NO; }
+- (IMAXSubmitResult)pressSyncSubmitButton:(AXUIElementRef)element pid:(pid_t)pid window:(id)window { self.submissionRequests++; return IMAXSubmitNotDispatched; }
+- (void)postSyncKey:(CGKeyCode)key flags:(CGEventFlags)flags pid:(pid_t)pid { self.externalWrites++; if (key == kVK_Return) self.returnKeys++; }
+- (void)postSyncText:(NSString *)text asKeyCodes:(BOOL)codes pid:(pid_t)pid { self.externalWrites++; }
+@end
+
+// Exercise the real panel, editor, key routing and run loop. All target IO goes to this fixture.
+@interface RecoveringWriteWindowFixture : LateAckWindowFixture
+@property(nonatomic, strong) NSPasteboard *board;
+@property(nonatomic, copy) NSString *nativeText;
+@property(nonatomic) BOOL failInitialRead;
+@property(nonatomic) NSUInteger pasteKeys;
+@property(nonatomic) NSUInteger menuPastes;
+@end
+
+@implementation RecoveringWriteWindowFixture
+- (BOOL)syncInputIsFocused:(AXUIElementRef)element pid:(pid_t)pid { return element == self.targetElement; }
+- (id)resolvedSyncInput:(id)element pid:(pid_t)pid window:(id)window { return element; }
+- (void)activateSyncTarget:(AXUIElementRef)element pid:(pid_t)pid { }
+- (NSPasteboard *)syncPasteboard { return self.board; }
+- (NSString *)readSyncText:(AXUIElementRef)element error:(AXError *)error {
+    if (error) *error = self.failInitialRead ? kAXErrorCannotComplete : kAXErrorSuccess;
+    return self.failInitialRead ? nil : self.nativeText;
+}
+- (void)postSyncKey:(CGKeyCode)key flags:(CGEventFlags)flags pid:(pid_t)pid {
+    if (key == kVK_ANSI_V && (flags & kCGEventFlagMaskCommand)) self.pasteKeys++;
+    else [super postSyncKey:key flags:flags pid:pid];
+}
+- (BOOL)pasteSyncTextUsingMenu:(NSString *)text pid:(pid_t)pid context:(IMAttachmentReplayContext *)context {
+    self.menuPastes++;
+    return NO;
+}
+- (IMAXSubmitResult)pressSyncSubmitButton:(AXUIElementRef)element pid:(pid_t)pid window:(id)window {
+    self.submissionRequests++;
+    self.nativeText = @"";
+    SetAcknowledgementTarget((id)self, NO, @"editor", @"", @0);
+    [self.reader node:(__bridge id)self.targetElement][@"AXSelectedTextRange"] = AckRange(0,0);
+    return IMAXSubmitDispatched;
+}
+@end
+
+static void CheckUnverifiedWriteWindowRouting(void) {
+    for (NSUInteger mode = 0; mode < 3; ++mode) {
+        NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        RecoveringWriteWindowFixture *mirror = [[RecoveringWriteWindowFixture alloc] initWithDataDirectory:directory];
+        mirror.defaultsKeyPrefix = [@"MirrorWriteFixture-" stringByAppendingString:NSUUID.UUID.UUIDString];
+        mirror.workspaceFront = R9Front(YES);
+        mirror.targetApplicationFrontmost = YES;
+        mirror.targetPID = mirror.workspaceFront.processIdentifier;
+        mirror.focusedWindow = @"fixture-unverified-window";
+        mirror.targetWindow = mirror.focusedWindow;
+        mirror.targetElement = AXUIElementCreateApplication(mirror.targetPID);
+        mirror.targetBundleID = @"com.openai.codex";
+        mirror.targetAppName = @"Codex";
+        mirror.targetDraftContextKey = @"v2|medium|com.openai.codex|pid:999999|title:isolated-write-window";
+        mirror.cachedWorkspaceRoot = @"/isolated/FixtureWorkspace";
+        mirror.reader = FixtureSubmissionReader.new;
+        mirror.board = NSPasteboard.pasteboardWithUniqueName;
+        mirror.nativeText = @"";
+        mirror.failInitialRead = mode == 0;
+        NSString *payload = @"保留镜像里的单份草稿";
+        SetAcknowledgementTarget((id)mirror, NO, @"editor", @"", @0);
+        [mirror updateMirroredText:payload selection:NSMakeRange(payload.length,0) appName:@"Codex" appIcon:nil];
+        mirror.hasLocalEditsPendingSync = YES;
+        mirror.enabled = YES;
+        [mirror showPanelAndFocus:YES];
+        NSCAssert(SpinUntil(.75, ^BOOL{ return mirror.panel.isKeyWindow && mirror.panel.firstResponder == mirror.textView; }),
+                  @"The editor must own the first Return");
+        [mirror.panel sendEvent:MirrorPickerKey(kVK_Return, @"\r")];
+        if (mode == 2) {
+            NSCAssert(mirror.syncInFlight && !mirror.pasteKeys, @"First Return queued without mutating the target yet");
+            [mirror cancelSyncSessionForDiagnosticReason:@"CANCELLED_KEY_EVENT"];
+            NSCAssert(!mirror.dismissedElement && !mirror.sendCloseCooldownUntil && !mirror.pasteKeys,
+                      @"A pre-write cancellation releases the original empty composer immediately");
+            NSCAssert(mirror.pollTimer.isValid, @"Supported foreground is being observed after cancellation");
+            NSCAssert(SpinUntil(1.5, ^BOOL{ return mirror.panel.visible && mirror.panel.isKeyWindow; }) &&
+                      [mirror.textView.string isEqual:payload] && !mirror.pasteKeys && !mirror.submissionRequests,
+                      @"Refocusing the original empty editor reopens the retained draft without resubmission");
+        } else {
+            NSCAssert(SpinUntil(3, ^BOOL{
+                return !mirror.syncInFlight && mirror.panel.isKeyWindow && [mirror.countLabel.stringValue hasPrefix:@"!"];
+            }), @"A failed write must restore the keyboard to the actual draft");
+            SetAcknowledgementTarget((id)mirror, NO, @"web", @"", @0);
+            SpinFor(.45);
+            NSCAssert(mirror.panel.visible && mirror.panel.isKeyWindow && mirror.panel.firstResponder == mirror.textView &&
+                      [mirror.textView.string isEqual:payload] && !mirror.submissionRequests && !mirror.returnKeys,
+                      @"Same-window web focus after 450ms retains an editable single draft without submitting");
+            if (mode == 0) {
+                NSCAssert(mirror.sendWarningLabel.hidden && !mirror.pasteKeys, @"S0 is a retryable pre-write failure");
+            } else {
+                NSCAssert(!mirror.sendWarningLabel.hidden && mirror.pasteKeys == 1 && !mirror.menuPastes,
+                          @"S1 retains its warning and one pending paste");
+                mirror.nativeText = payload;
+                SetAcknowledgementTarget((id)mirror, NO, @"editor", payload, @(payload.length));
+                [mirror.panel sendEvent:MirrorPickerKey(kVK_Return, @"\r")];
+                NSCAssert(SpinUntil(2.5, ^BOOL{
+                    return mirror.submissionRequests == 1 && !mirror.syncInFlight && !mirror.panel.visible;
+                }), @"A late single copy can be submitted from the real editor");
+                NSCAssert(mirror.pasteKeys == 1 && !mirror.menuPastes && !mirror.returnKeys && !mirror.unsyncedDrafts.count &&
+                          !mirror.textView.string.length && mirror.historyEntries.firstObject.wasSent,
+                          @"A verified late write is sent once, cleared and retained as sent history");
+            }
+        }
+        [mirror stop];
+        [mirror.board releaseGlobally];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:[mirror frameDefaultsKey]];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:[mirror screenDefaultsKey]];
+        [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+    }
+    puts("Recovery panel: S0/S1 visible across 450ms, first responder restored; late S1 has one paste, one submit, closed and reconciled.");
+}
+
+static void CheckUnconfirmedLateAckWhileKeyWindow(void) {
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    for (NSUInteger mode = 0; mode < 5; mode++) {
+        NSString *directory = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"%lu", (unsigned long)mode]];
+        LateAckWindowFixture *mirror = [[LateAckWindowFixture alloc] initWithDataDirectory:directory];
+        mirror.defaultsKeyPrefix = [@"MirrorLateAckFixture-" stringByAppendingString:NSUUID.UUID.UUIDString];
+        mirror.reader = FixtureSubmissionReader.new;
+        mirror.workspaceFront = R9Front(mode != 0);
+        mirror.enabled = YES;
+        mirror.targetApplicationFrontmost = YES;
+        mirror.targetPID = 999999;
+        mirror.targetBundleID = @"com.openai.codex";
+        mirror.targetAppName = @"Codex";
+        mirror.targetDraftContextKey = @"v2|medium|com.openai.codex|pid:999999|title:isolated-late-ack";
+        mirror.focusedWindow = @"fixture-late-window";
+        mirror.targetWindow = mirror.focusedWindow;
+        mirror.targetElement = AXUIElementCreateApplication(mirror.targetPID);
+        mirror.cachedWorkspaceRoot = @"/isolated/FixtureWorkspace";
+        NSString *payload = @"[MIRROR-TEST] async late acknowledgement";
+        [mirror updateMirroredText:payload selection:NSMakeRange(payload.length,0) appName:@"Codex" appIcon:nil];
+        mirror.hasLocalEditsPendingSync = YES;
+        mirror.syncAttachmentContext = IMAttachmentReplayContext.new;
+        mirror.syncAttachmentContext.expectedWindow = mirror.targetWindow;
+        mirror.syncAttachmentContext.attachments = @[];
+        mirror.syncAttachmentContext.startedAt = NSProcessInfo.processInfo.systemUptime;
+        mirror.syncAttachmentContext.phase = IMSyncConfirmingSend;
+        mirror.syncAttachmentContext.submissionDispatched = YES;
+        [mirror saveCurrentDraftIfNeeded];
+        [mirror captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:NO];
+        InputMirrorDraft *draft = mirror.unsyncedDrafts[[mirror currentDraftKey]];
+        draft.dispatchedPID = mirror.targetPID;
+        draft.dispatchedElement = (__bridge id)mirror.targetElement;
+        draft.dispatchedWindow = mirror.targetWindow;
+        SetAcknowledgementTarget((id)mirror, NO, @"editor", payload, @(payload.length));
+        [mirror confirmSyncSubmissionForElement:(__bridge id)mirror.targetElement pid:mirror.targetPID window:mirror.targetWindow
+            context:mirror.syncAttachmentContext isCurrent:^BOOL { return YES; } attempts:1 completion:^{ NSCAssert(NO, @"Uncleared payload must time out first"); }];
+        NSCAssert(SpinUntil(1, ^BOOL { return mirror.panel.isKeyWindow && !mirror.syncInFlight; }), @"Real timed-out mirror must acquire the keyboard");
+        NSCAssert(mirror.syncAttachmentContext.phase == IMSyncParkedUnconfirmed && mirror.pollTimer.isValid,
+                  @"Parked key-window draft keeps its bounded acknowledgement timer");
+        NSCAssert(([mirror.ackTraceRecords filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"trigger_source == %@", @"fail_focus_probe"]].count &&
+                  [mirror.ackTraceRecords filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"trigger_source == %@", @"schedule_state"]].count), @"Failure focus and pending scheduling are recorded end to end");
+        NSCAssert(draft.lateAckWatchUntil > NSProcessInfo.processInfo.systemUptime + 9 &&
+                  draft.lateAckWatchUntil <= NSProcessInfo.processInfo.systemUptime + 10, @"Watch is armed for ten seconds");
+        if (mode == 4) {
+            // A second local window relinquishes the editor keyboard while AX focus belongs
+            // to a controlled same-window AXWebArea. Only the run loop can complete the ACK.
+            SetAcknowledgementTarget((id)mirror, NO, @"web", payload, @(payload.length));
+            NSPanel *other = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 8, 8)
+                styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+            other.alphaValue = 0;
+            [other makeKeyAndOrderFront:nil];
+            NSCAssert(SpinUntil(.8, ^BOOL{ return !mirror.panel.isKeyWindow; }), @"The mirror relinquished the keyboard");
+            SpinFor(.45);
+            NSCAssert(mirror.pollTimer.isValid && [mirror hasActiveLateSubmissionWatch] &&
+                      !mirror.weakScopeContinuityLost && !mirror.historyEntries.firstObject.wasSent,
+                      @"Same-window web-area focus preserves the late watcher without acknowledging unchanged text");
+            NSString *hint = @"Plan, search, build anything";
+            SetAcknowledgementTarget((id)mirror, NO, @"web", hint, @(hint.length));
+            [mirror.reader node:(__bridge id)mirror.targetElement][@"AXSelectedTextRange"] = AckRange(0,0);
+            NSCAssert(SpinUntil(1.5, ^BOOL{ return !mirror.unsyncedDrafts.count && !mirror.panel.visible; }) &&
+                      mirror.historyEntries.firstObject.wasSent && ![mirror hasActiveLateSubmissionWatch],
+                      @"The same watch clears the acknowledged draft after the editor loses keyboard focus");
+            [other orderOut:nil];
+        } else if (mode < 2) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                NSString *hint = @"Plan, search, build anything";
+                SetAcknowledgementTarget((id)mirror, NO, @"editor", hint, @(hint.length));
+                [mirror.reader node:(__bridge id)mirror.targetElement][@"AXSelectedTextRange"] = AckRange(0,0);
+            });
+            NSCAssert(SpinUntil(1.5, ^BOOL { return !mirror.textView.string.length && !mirror.panel.visible; }), @"Actual timer must consume asynchronous empty proof without manual polling");
+            if (mode == 0) {
+            NSCAssert(!mirror.pollTimer && !mirror.unsyncedDrafts.count && mirror.historyEntries.firstObject.wasSent &&
+                      !mirror.historyEntries.firstObject.manualRecoveryOnly, @"Successful late ACK clears draft and timer, persists sent history");
+                NSCAssert(![mirror hasActiveLateSubmissionWatch] && !mirror.lateAckWatchWasActive, @"The late watch ended");
+            } else {
+                NSCAssert(!mirror.unsyncedDrafts.count && mirror.historyEntries.firstObject.wasSent && !mirror.historyEntries.firstObject.manualRecoveryOnly, @"Supported foreground still persists the sent draft");
+                NSCAssert(![mirror hasActiveLateSubmissionWatch] && !mirror.lateAckWatchWasActive, @"Only ordinary observation may remain after ACK");
+                NSCAssert(([mirror.ackTraceRecords filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"trigger_source == %@ AND reject_code == %@", @"late_poll", @"ACK_CONSUMED_OK"]].count), @"The real timer recorded consumption");
+                NSCAssert(([mirror.ackTraceRecords filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"trigger_source == %@ AND poll_timer_active == %@", @"schedule_state", @0]].count), @"The watch recorded its stopped frame");
+                NSCAssert(mirror.pollTimer.isValid && mirror.explicitlyDismissedUntilUserAction, @"Supported foreground retains only its ordinary observer");
+                NSUInteger frames = mirror.ackTraceRecords.count;
+                SpinFor(.15);
+                NSCAssert(mirror.ackTraceRecords.count == frames && !mirror.panel.visible, @"Dismissed ordinary ticks do not recheck, reopen, or send");
+                mirror.workspaceFront = R9Front(NO); [mirror updateObservationSchedule];
+                NSCAssert(!mirror.pollTimer, @"Unsupported foreground stops ordinary observation");
+            }
+        } else if (mode == 2) {
+            NSCAssert(SpinUntil(11, ^BOOL { return !mirror.pollTimer; }), @"Actual ten-second deadline stops the timer");
+            NSCAssert(mirror.panel.isKeyWindow && mirror.unsyncedDrafts.count == 1 && [mirror.textView.string isEqual:payload] &&
+                      [mirror.syncStatusMessage isEqual:IMUnconfirmedSubmissionMessage], @"Expiry preserves warning and payload");
+            NSUInteger checks = [mirror.ackTraceRecords filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"trigger_source == %@", @"late_poll"]].count;
+            NSCAssert(checks > 0 && checks <= 40, @"Bounded watch performs at most forty checks");
+        } else {
+            [mirror.textView setString:[payload stringByAppendingString:@" new revision"]];
+            [mirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:mirror.textView]];
+            NSCAssert(!mirror.pollTimer && ![mirror hasActiveLateSubmissionWatch] && [mirror.textView.string hasSuffix:@"new revision"], @"Local edit immediately exits watch and keeps new text");
+            NSCAssert(![mirror pendingSubmissionForCurrentPayload] && mirror.unsyncedDrafts.count == 1 && !mirror.historyEntries.firstObject.wasSent,
+                      @"New revision cannot acknowledge the previous payload");
+        }
+        NSCAssert(!mirror.submissionRequests && !mirror.returnKeys && !mirror.externalWrites, @"No sends or reverse writes during acknowledgement watch");
+        [mirror stop];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:[mirror frameDefaultsKey]];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:[mirror screenDefaultsKey]];
+    }
+    [NSFileManager.defaultManager removeItemAtPath:root error:NULL];
+    puts("Late ACK: key-window timeout, asynchronous consumption, ten-second expiry, new edit and same-window web-area defocus passed; zero external sends");
+}
+
+@interface PickerClipboardController : InputMirrorController
+@property(nonatomic, strong) NSPasteboard *privateBoard;
+@end
+
+@implementation PickerClipboardController
+- (BOOL)copyHistoryEntryAtIndex:(NSUInteger)index {
+    return [self copyHistoryEntryAtIndex:index toPasteboard:self.privateBoard];
+}
+@end
+
+@interface PickerClipboardTextView : InputMirrorTextView
+@property(nonatomic, strong) NSPasteboard *privateBoard;
+@end
+
+@implementation PickerClipboardTextView
+- (void)copy:(id)sender {
+    [self.privateBoard clearContents];
+    [self.privateBoard setString:[self.string substringWithRange:self.selectedRange] forType:NSPasteboardTypeString];
+}
+@end
+
+static void CheckMirrorPickerContinuity(void) {
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    PickerClipboardController *picker = [[PickerClipboardController alloc] initWithDataDirectory:directory];
+    picker.privateBoard = [NSPasteboard pasteboardWithUniqueName];
+    picker.previewMode = YES;
+    picker.defaultsKeyPrefix = @"InputMirrorPickerFixture";
+    picker.targetBundleID = @"com.openai.codex";
+    __block BOOL sentFlag = NO;
+    __block NSString *mentionHandoffCaptured = nil;
+    picker.onSyncBack = ^(NSString *text, BOOL send) { sentFlag = send; };
+    picker.onNativeMentionHandoff = ^(NSString *text) { mentionHandoffCaptured = text; };
+    picker.overrideSlashCommandsForTesting = @[];
+    picker.overrideSkillsForTesting = @[];
+    InputMirrorSkillItem *skill = InputMirrorSkillItem.new;
+    skill.name = @"prod-rd";
+    skill.insertPrefix = @"$";
+    skill.itemKind = InputMirrorItemKindSkill;
+    skill.requiresNativeHandoff = YES;
+    picker.overrideMentionsForTesting = @[skill];
+    [picker showPreviewSample];
+    [picker updateMirroredText:@"@prod" selection:NSMakeRange(5, 0) appName:@"Codex" appIcon:nil];
+    [picker textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:picker.textView]];
+    NSEvent *plainReturn = MirrorPickerKey(kVK_Return, @"\r");
+    NSEvent *tabKey = MirrorPickerKey(kVK_Tab, @"\t");
+    NSEvent *escKey = MirrorPickerKey(kVK_Escape, @"\x1b");
+    [picker.textView keyDown:plainReturn];
+    NSCAssert(!sentFlag && [picker.textView.string isEqual:@"$prod-rd "], @"Selecting the highlighted skill must insert it without dispatching");
+    NSEvent *repeatReturn = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:0 context:nil characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:YES keyCode:kVK_Return];
+    sentFlag = NO;
+    [picker.textView keyDown:repeatReturn];
+    NSCAssert(!sentFlag && picker.visible && picker.panel.firstResponder == picker.textView,
+              @"A held Return must not submit the newly selected chip");
+    [picker.textView keyDown:plainReturn];
+    NSCAssert(!sentFlag && picker.visible && [picker.textView.string isEqual:@"$prod-rd "],
+              @"A separate confirmation press immediately after choosing a skill must keep the draft");
+    [picker.textView insertText:@"继续" replacementRange:NSMakeRange(NSNotFound, 0)];
+    NSCAssert([picker.textView.string isEqual:@"$prod-rd 继续"], @"Typing must continue immediately after the skill");
+
+    InputMirrorSkillItem *secondSkill = InputMirrorSkillItem.new;
+    secondSkill.name = @"prod-test";
+    secondSkill.itemKind = InputMirrorItemKindSkill;
+    secondSkill.insertPrefix = @"$";
+    picker.overrideMentionsForTesting = @[skill, secondSkill];
+    [picker updateMirroredText:@"@" selection:NSMakeRange(1, 0) appName:@"Codex" appIcon:nil];
+    [picker refreshSkillMenuForCurrentText];
+    [picker selectSkillMenuRow:1 scrollToVisible:YES];
+    InputMirrorSkillItem *highlighted = picker.skillMenuItems[1];
+    picker.overrideMentionsForTesting = @[secondSkill, skill];
+    [picker refreshSkillMenuAfterCandidateLoad];
+    NSCAssert(picker.skillMenuItems[(NSUInteger)picker.skillMenuSelectedIndex] == highlighted,
+              @"A candidate reload must preserve the selected skill by identity");
+    [picker hideSkillMenu];
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(picker.skillMenuVisible && !sentFlag, @"A focus transition must not turn a matching token into a submission");
+
+    [picker updateMirroredText:@"@prod-test" selection:NSMakeRange(10, 0) appName:@"Codex" appIcon:nil];
+    [picker refreshSkillMenuForCurrentText];
+    NSCAssert(picker.skillMenuVisible && picker.skillMenuItems.firstObject == secondSkill, @"A matching reference must be visible before removal");
+    picker.overrideMentionsForTesting = @[];
+    [picker refreshSkillMenuAfterCandidateLoad];
+    NSCAssert(!picker.skillMenuVisible, @"An expired candidate must leave the list");
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(!sentFlag && picker.visible && [picker.textView.string isEqual:@"@prod-test"],
+              @"Confirming a candidate removed by a rescan must leave its literal draft intact");
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(!sentFlag && picker.visible, @"Repeated Return still belongs to the unmatched picker");
+    [picker.panel sendEvent:escKey];
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(sentFlag && !picker.visible, @"Escape exits the picker so Return can submit the literal");
+    sentFlag = NO;
+    [picker updateMirroredText:@"后台草稿" selection:NSMakeRange(4, 0) appName:@"Codex" appIcon:nil];
+    [picker.textView keyDown:plainReturn];
+    NSCAssert(!sentFlag && [picker.textView.string isEqual:@"后台草稿"],
+              @"A queued Return delivered after the editor disappears cannot submit");
+    [picker showPreviewSample];
+    picker.overrideMentionsForTesting = @[];
+    picker.cachedSkills = @[secondSkill];
+    picker.candidateLoadInFlight = YES;
+    [picker updateMirroredText:@"@prod" selection:NSMakeRange(5, 0) appName:@"Codex" appIcon:nil];
+    [picker refreshSkillMenuForCurrentText];
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(picker.skillMenuVisible && !sentFlag && [picker.textView.string isEqual:@"@prod"],
+              @"An unrelated cached list cannot authorize submission while matching candidates are loading");
+    picker.candidateLoadInFlight = NO;
+    picker.overrideMentionsForTesting = @[skill];
+    [picker refreshSkillMenuAfterCandidateLoad];
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(!sentFlag && [picker.textView.string isEqual:@"$prod-rd "], @"The first complete result can be confirmed normally");
+
+    // A hovered footer never replaces the selected row. Click, keypad Enter and Tab
+    // share the same typed chip path even for items also supported by the native menu.
+    NSArray *kinds = @[@(InputMirrorItemKindSkill), @(InputMirrorItemKindWorkflow),
+                       @(InputMirrorItemKindFolder), @(InputMirrorItemKindFile)];
+    NSEvent *keypadEnter = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagNumericPad
+        timestamp:0 windowNumber:0 context:nil characters:@"\x03" charactersIgnoringModifiers:@"\x03" isARepeat:NO keyCode:kVK_ANSI_KeypadEnter];
+    for (NSNumber *kind in kinds) {
+        InputMirrorSkillItem *ref = InputMirrorSkillItem.new;
+        ref.name = @"fixture";
+        ref.itemKind = kind.integerValue;
+        ref.insertPrefix = ref.itemKind == InputMirrorItemKindSkill ? @"$" : ref.itemKind == InputMirrorItemKindWorkflow ? @"/" : @"@";
+        ref.requiresNativeHandoff = YES;
+        picker.overrideMentionsForTesting = @[ref];
+        [picker updateMirroredText:@"@fix" selection:NSMakeRange(4, 0) appName:@"Codex" appIcon:nil];
+        [picker textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:picker.textView]];
+        NSEvent *hover = [NSEvent enterExitEventWithType:NSEventTypeMouseEntered location:NSZeroPoint modifierFlags:0
+            timestamp:0 windowNumber:picker.skillMenuPanel.windowNumber context:nil eventNumber:1 trackingNumber:0 userData:NULL];
+        [picker.skillMenuFooterRow mouseEntered:hover];
+        NSCAssert(picker.skillMenuSelectedIndex == 0 && !picker.skillMenuFooterRow.selectedRow, @"Footer hover must preserve the keyboard selection");
+        [picker.panel makeFirstResponder:nil];
+        if (ref.itemKind == InputMirrorItemKindSkill || ref.itemKind == InputMirrorItemKindFolder) {
+            InputMirrorSkillRowView *row = picker.skillMenuRowViews.firstObject;
+            NSPoint labelPoint = NSMakePoint(NSMidX(row.frame), NSMidY(row.frame));
+            NSView *hit = [row hitTest:labelPoint];
+            NSCAssert(hit == row, @"The labels must share the entire row click target");
+            NSEvent *click = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:[row.superview convertPoint:labelPoint toView:nil]
+                modifierFlags:0 timestamp:0 windowNumber:picker.skillMenuPanel.windowNumber context:nil eventNumber:2 clickCount:1 pressure:1.0];
+            [hit mouseDown:click];
+        } else {
+            [picker.textView keyDown:ref.itemKind == InputMirrorItemKindWorkflow ? keypadEnter : tabKey];
+        }
+        NSCAssert(picker.visible && !picker.skillMenuVisible && picker.panel.firstResponder == picker.textView &&
+                  [picker.textView.string isEqual:[ref.insertPrefix stringByAppendingString:@"fixture "]] && !sentFlag && !mentionHandoffCaptured,
+                  @"Keyboard and pointer must leave a local reference editable in the mirror");
+        [picker.textView keyDown:keypadEnter];
+        NSCAssert(!sentFlag && picker.visible, @"Confirming an inserted reference by keypad Enter must keep the draft");
+    }
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(sentFlag && !picker.visible, @"A new deliberate Return can submit an unchanged confirmed reference");
+    sentFlag = NO;
+    [picker showPreviewSample];
+    picker.overrideMentionsForTesting = @[skill];
+    [picker updateMirroredText:@"@prod" selection:NSMakeRange(5, 0) appName:@"Codex" appIcon:nil];
+    [picker refreshSkillMenuForCurrentText];
+    [picker.panel sendEvent:plainReturn];
+    [picker.textView insertText:@"检查" replacementRange:NSMakeRange(NSNotFound, 0)];
+    [picker.panel sendEvent:plainReturn];
+    NSCAssert(sentFlag && !picker.visible, @"Continuing the draft must restore normal one-press submission");
+    sentFlag = NO;
+    [picker showPreviewSample];
+    picker.overrideMentionsForTesting = @[];
+    [picker updateMirroredText:@"@" selection:NSMakeRange(1, 0) appName:@"Codex" appIcon:nil];
+    [picker textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:picker.textView]];
+    NSCAssert(picker.skillMenuVisible && picker.skillMenuSelectedIndex == -1, @"The only handoff row must not be preselected");
+    [picker.textView keyDown:plainReturn];
+    NSCAssert(picker.visible && !mentionHandoffCaptured && !sentFlag, @"Return in a footer-only menu must not hand off or submit");
+    NSEvent *down = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0
+        windowNumber:0 context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:kVK_DownArrow];
+    [picker.textView keyDown:down];
+    NSCAssert(picker.skillMenuFooterRow.selectedRow, @"Arrow navigation can explicitly choose the handoff row");
+    [picker.textView keyDown:escKey];
+    NSCAssert(picker.visible && !picker.skillMenuVisible && picker.panel.firstResponder == picker.textView,
+              @"Escape from the picker must return to the editor");
+
+    picker.overrideMentionsForTesting = @[skill];
+    [picker updateMirroredText:@"选 @p" selection:NSMakeRange(4, 0) appName:@"Codex" appIcon:nil];
+    [picker.textView setMarkedText:@"ro" selectedRange:NSMakeRange(2, 0) replacementRange:NSMakeRange(4, 0)];
+    NSCAssert(picker.textView.hasMarkedText && picker.skillMenuVisible, @"The IME fixture must compose inside a visible picker");
+    [picker.textView keyDown:plainReturn];
+    NSCAssert(picker.visible && !sentFlag && !mentionHandoffCaptured && ![picker.textView.string containsString:@"$prod-rd"],
+              @"Return while composing belongs to the input method");
+    if (picker.textView.hasMarkedText) [picker.textView unmarkText];
+
+    picker.overrideMentionsForTesting = @[];
+    [picker updateMirroredText:@"转 @" selection:NSMakeRange(3, 0) appName:@"Codex" appIcon:nil];
+    [picker textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:picker.textView]];
+    [picker.textView keyDown:down];
+    [picker.textView keyDown:plainReturn];
+    NSCAssert([mentionHandoffCaptured isEqual:@"转 @"] && !picker.visible && !sentFlag,
+              @"Explicit keyboard selection of the footer must still transfer to the native picker");
+
+    [picker showPreviewSample];
+    // History is keyboard-driven through the main editor even when opened by pointer.
+    InputMirrorAttachment *attachment = InputMirrorAttachment.new;
+    [picker.pendingAttachmentList addObject:attachment];
+    [picker.confirmedChipSet addObject:@"$prod-rd"];
+    [picker updateMirroredText:@"$prod-rd 继续" selection:NSMakeRange(11, 0) appName:@"Codex" appIcon:nil];
+    NSString *draft = [picker.textView.string copy];
+    [picker.panel makeFirstResponder:nil];
+    [picker showHistoryPanel];
+    NSCAssert(picker.historyPanel.visible && picker.panel.firstResponder == picker.textView, @"Opening history keeps the editor as first responder");
+    [picker.panel makeFirstResponder:nil];
+    [picker.textView keyDown:escKey];
+    NSCAssert(!picker.historyPanel.visible && picker.panel.firstResponder == picker.textView && [draft isEqual:picker.textView.string] &&
+              [picker.confirmedChipSet containsObject:@"$prod-rd"] && [picker.pendingAttachmentList containsObject:attachment],
+              @"Esc returns to the intact editor from history");
+    // Keep both possible copy actions on a named pasteboard, including the fallback if routing regresses.
+    PickerClipboardTextView *copyEditor = [[PickerClipboardTextView alloc] initWithFrame:picker.textView.frame];
+    copyEditor.privateBoard = picker.privateBoard;
+    copyEditor.onSkillMenuKeyDown = picker.textView.onSkillMenuKeyDown;
+    copyEditor.onSubmit = picker.textView.onSubmit;
+    copyEditor.string = draft;
+    picker.scrollView.documentView = copyEditor;
+    picker.textView = copyEditor;
+    copyEditor.delegate = picker;
+    [picker.panel makeFirstResponder:copyEditor];
+    NSEvent *cmdC = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
+        timestamp:0 windowNumber:picker.panel.windowNumber context:nil characters:@"c" charactersIgnoringModifiers:@"c" isARepeat:NO keyCode:kVK_ANSI_C];
+    NSString *historyText = @"选中的历史正文";
+    [picker recordHistoryText:historyText appName:@"Codex" bundleID:picker.targetBundleID wasSent:YES timestamp:NSDate.date.timeIntervalSince1970];
+    [picker selectHistoryFilter:@"sent"];
+    [picker showHistoryPanel];
+    NSCAssert([picker.textView performKeyEquivalent:cmdC] && [[picker.privateBoard stringForType:NSPasteboardTypeString] isEqual:historyText] &&
+              picker.historyPanel.visible && [picker.textView.string isEqual:draft], @"Cmd+C in history copies the selected row and keeps the draft");
+    [picker.textView keyDown:plainReturn];
+    NSCAssert(!picker.historyPanel.visible && picker.panel.firstResponder == picker.textView &&
+              [picker.textView.string isEqual:historyText] && [picker.pendingAttachmentList containsObject:attachment] && !sentFlag,
+              @"Return restores the selected row into the same editor without sending");
+    [picker.textView setSelectedRange:[historyText rangeOfString:@"历史"]];
+    NSCAssert([picker.textView performKeyEquivalent:cmdC] && [[picker.privateBoard stringForType:NSPasteboardTypeString] isEqual:@"历史"],
+              @"Cmd+C outside history copies the editor selection");
+    [picker.privateBoard releaseGlobally];
+    [picker stop];
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+    puts("Mirror picker continuity checks passed.");
+}
+
+static void CheckCelebrationWhileEditing(PanelController *controller) {
+    InputMirrorController *mirror = controller.inputMirror;
+    mirror.defaultsKeyPrefix = @"MirrorCelebrationFixture";
+    mirror.overrideSlashCommandsForTesting = @[];
+    mirror.overrideSkillsForTesting = @[];
+    InputMirrorSkillItem *skill = [InputMirrorSkillItem new];
+    skill.name = @"fixture";
+    skill.insertPrefix = @"$";
+    skill.itemKind = InputMirrorItemKindSkill;
+    mirror.overrideMentionsForTesting = @[skill];
+    [mirror showPreviewSample];
+    [mirror.panel makeKeyAndOrderFront:nil];
+    [mirror.panel makeFirstResponder:mirror.textView];
+    NSScreen *screen = mirror.panel.screen;
+    NSRect original = CelebrationOverlayFrame(screen.visibleFrame);
+    [mirror.panel setFrameOrigin:NSMakePoint(NSMidX(original) - NSWidth(mirror.panel.frame) / 2,
+                                              NSMidY(original) - NSHeight(mirror.panel.frame) / 2)];
+    NSString *draft = @"检查 @fix";
+    [mirror updateMirroredText:draft selection:NSMakeRange(draft.length, 0) appName:@"Fixture" appIcon:nil];
+    [mirror refreshSkillMenuForCurrentText];
+    NSCAssert(mirror.skillMenuVisible && NSIntersectsRect(original, mirror.panel.frame), @"Test needs an open picker overlapping the usual celebration position");
+    CelebrationController *celebration = controller.celebration;
+    NSArray<NSValue *> *editorAndPicker = celebration.protectedWindowFrames();
+    NSCAssert(editorAndPicker.count == 2 && [editorAndPicker containsObject:[NSValue valueWithRect:mirror.skillMenuPanel.frame]], @"Protect the editor and its open picker");
+    celebration.settings[@"allScreens"] = @NO;
+    celebration.settings[@"enabled"] = @YES;
+    celebration.settings[@"duration"] = @1;
+    celebration.settings[@"doNotDisturb"] = @NO;
+    [celebration showOnScreen:screen];
+    NSPanel *overlay = celebration.overlays.firstObject;
+    NSCAssert(overlay && overlay.visible && overlay.level < mirror.panel.level &&
+              !overlay.canBecomeKeyWindow && !overlay.canBecomeMainWindow, @"Completion needs its own visible, non-key window below the editor");
+    for (NSValue *protected in editorAndPicker) {
+        NSCAssert(!NSIntersectsRect(overlay.frame, protected.rectValue), @"Neither the draft nor its choices may be covered");
+    }
+    NSCAssert(mirror.panel.isKeyWindow && mirror.panel.firstResponder == mirror.textView && mirror.skillMenuVisible &&
+              [mirror.textView.string isEqual:draft], @"Starting a completion must preserve the active draft and picker");
+    NSRange caret = mirror.textView.selectedRange;
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+    while (celebration.overlays.count && deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+        NSCAssert(mirror.visible && mirror.skillMenuVisible && mirror.panel.isKeyWindow && mirror.panel.firstResponder == mirror.textView &&
+                  NSEqualRanges(caret, mirror.textView.selectedRange), @"The draft and its responder must survive playback and dismissal");
+    }
+    NSCAssert(!celebration.overlays.count, @"Celebration must finish naturally");
+    [mirror.textView insertText:@"t" replacementRange:NSMakeRange(NSNotFound, 0)];
+    NSCAssert([mirror.textView.string isEqual:@"检查 @fixt"], @"Input continues at the same caret after the celebration");
+    [mirror showHistoryPanel];
+    NSArray *editorAndHistory = celebration.protectedWindowFrames();
+    NSCAssert(editorAndHistory.count == 2 && [editorAndHistory containsObject:[NSValue valueWithRect:mirror.historyPanel.frame]], @"History replaces the picker in the protected regions");
+    celebration.settings[@"allScreens"] = @YES;
+    [celebration showOnScreen:screen];
+    for (NSScreen *display in NSScreen.screens) {
+        BOOL shouldFit = !NSIsEmptyRect(CelebrationFrameAvoidingWindows(display.visibleFrame, editorAndHistory));
+        BOOL didShow = NO;
+        for (NSWindow *window in celebration.overlays) {
+            if (window.screen != display) continue;
+            didShow = YES;
+            for (NSValue *region in editorAndHistory) {
+                NSCAssert(!NSIntersectsRect(window.frame, region.rectValue), @"All-screen playback also protects the history list");
+            }
+        }
+        NSCAssert(didShow == shouldFit, @"Every display with enough room receives its own celebration");
+    }
+    [celebration stop];
+    [mirror hidePanel];
+    NSCAssert(!celebration.protectedWindowFrames().count, @"Hidden windows reserve no screen space");
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:[mirror frameDefaultsKey]];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:[mirror screenDefaultsKey]];
+    puts("Completion preserved the open editor, picker, caret and keyboard through playback and natural dismissal.");
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         NSArray *args = NSProcessInfo.processInfo.arguments;
+        if ([args containsObject:@"--partner-preview-test"]) {
+            [NSApplication sharedApplication];
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+            [NSApp finishLaunching];
+            return CheckSettingsPartnerPreview() ? 0 : 77;
+        }
         if ([args containsObject:@"--domain-tests"]) {
+            CheckLongMirrorViewport();
+            CheckWaitingForeman();
+            CheckCelebrationPlacement();
             CheckSnapshotRecovery();
             int status=RunNativeCoreTests(argc-1,argv+1); return status ?: RunMirrorDomainTests(NO);
         }
+        if ([args containsObject:@"--celebration-art-test"]) {
+            [NSApplication sharedApplication];
+            CheckCelebrationPlacement();
+            CheckCelebrationArtwork(NSProcessInfo.processInfo.environment[@"BUDDY_CELEBRATION_PROOF"]);
+            return 0;
+        }
+        if ([args containsObject:@"--mirror-picker-test"]) {
+            [NSApplication sharedApplication];
+            // This fixture owns the key window, so run it before any other window tests.
+            CheckUnconfirmedReturnRouting();
+            CheckUnconfirmedLateAckWhileKeyWindow();
+            CheckUnverifiedWriteWindowRouting();
+            CheckMirrorPickerContinuity();
+            CheckMirrorPickerIntent();
+            return 0;
+        }
         if ([args containsObject:@"--bench-history"]) return RunMirrorDomainTests(YES);
+
+        if ([args containsObject:@"--mirror-style-proof"]) {
+            [NSApplication sharedApplication];
+            RenderMirrorStylePreviews(NSProcessInfo.processInfo.environment[@"BUDDY_MIRROR_QA_DIRECTORY"]);
+            CheckMirrorTypingMotion(NSProcessInfo.processInfo.environment[@"BUDDY_MIRROR_QA_DIRECTORY"]);
+            return 0;
+        }
 
         // Legacy notify invocations are consumed by the shared event monitor.
         if (args.count > 1 && ![args[1] isEqual:@"--watch"] && ![args[1] isEqual:@"--preview"] && ![args[1] hasPrefix:@"-psn_"]) return 0;
@@ -103,6 +999,10 @@ int main(int argc, const char *argv[]) {
                 return 1;
             }
             [controller applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification object:NSApp]];
+            if ([args containsObject:@"--mirror-celebration-test"]) {
+                CheckCelebrationWhileEditing(controller);
+                return 0;
+            }
             controller.collapsed = NO;
             controller.tasks = @[
                 @{@"id":@"preview-input",@"turn":@"one",@"status":@"waiting",@"title":@"确认运营平台销售功能清单",@"project":@"Tuntas SmartBiz",@"detail":@"需要确认功能范围，请打开聊天选择。"},
@@ -536,12 +1436,12 @@ int main(int argc, const char *argv[]) {
                 BOOL handledCmdA = [controller.inputMirror.textView performKeyEquivalent:cmdA];
                 NSCAssert(handledCmdA && NSEqualRanges(controller.inputMirror.textView.selectedRange, NSMakeRange(0, 13)), @"Cmd+A must select all text in accessory app");
 
-                NSCAssert(InputMirrorStyleTitles().count == 4 && controller.celebration.inputMirrorStyleControl.numberOfItems == 4, @"Must provide 4 selectable input mirror styles");
-                [controller.celebration.inputMirrorStyleControl selectItemAtIndex:InputMirrorStyleTerminal];
+                NSCAssert(controller.celebration.inputMirrorStyleControl.numberOfItems == 5, @"All five mirror styles must be selectable");
+                [controller.celebration.inputMirrorStyleControl selectItemWithTag:InputMirrorStyleKraft];
                 [controller.celebration changeSetting:controller.celebration.inputMirrorStyleControl];
-                NSCAssert(controller.inputMirror.style == InputMirrorStyleTerminal, @"Style selector must update mirror style");
+                NSCAssert(controller.inputMirror.style == InputMirrorStyleKraft, @"Style selector must update mirror style");
                 CelebrationController *styleReloaded = [[CelebrationController alloc] initWithDirectory:DataDirectory()];
-                NSCAssert([styleReloaded.settings[@"inputMirrorStyle"] integerValue] == InputMirrorStyleTerminal, @"Selected input mirror style must persist");
+                NSCAssert([styleReloaded.settings[@"inputMirrorStyle"] integerValue] == InputMirrorStyleKraft, @"Selected input mirror style must persist");
 
                 // 7c. Slash / dollar skill autocomplete & native menu handoff
                 NSString *parsedQuery = nil;
@@ -604,6 +1504,11 @@ int main(int argc, const char *argv[]) {
                 [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
                 NSCAssert(!controller.inputMirror.skillMenuVisible, @"Unmatched /command must close the candidate picker");
                 [controller.inputMirror.textView keyDown:plainReturn];
+                if (!sentFlag) {
+                    NSCAssert(controller.inputMirror.visible, @"Unmatched query must remain in the editor");
+                    [controller.inputMirror.textView keyDown:escKey];
+                    [controller.inputMirror.textView keyDown:plainReturn];
+                }
                 NSCAssert(sentFlag && [syncedText isEqualToString:@"/model"] && handoffCaptured==nil && !controller.inputMirror.visible, @"Enter on an unmatched command must send its full literal without native handoff");
 
                 // Price like $100 must NOT open skill menu
@@ -703,6 +1608,7 @@ int main(int argc, const char *argv[]) {
                 [NSFileManager.defaultManager removeItemAtPath:tmpResolverHome error:nil];
                 [NSFileManager.defaultManager removeItemAtPath:tmpWsRoot error:nil];
 
+                CheckMirrorPickerContinuity();
                 // Interactive @ selection, zero-match literal send and explicit Cmd+Shift+2 handoff
                 controller.inputMirror.overrideMentionsForTesting = codexMentions;
                 __block NSString *mentionHandoffCaptured = nil;
@@ -740,6 +1646,11 @@ int main(int argc, const char *argv[]) {
                 [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
                 NSCAssert(!controller.inputMirror.skillMenuVisible, @"Unmatched @query must close the candidate picker");
                 [controller.inputMirror.textView keyDown:plainReturn];
+                if (!sentFlag) {
+                    NSCAssert(controller.inputMirror.visible, @"Unmatched query must remain in the editor");
+                    [controller.inputMirror.textView keyDown:escKey];
+                    [controller.inputMirror.textView keyDown:plainReturn];
+                }
                 NSCAssert(sentFlag && [syncedText isEqualToString:@"引用 @未命中项"] && mentionHandoffCaptured==nil && !controller.inputMirror.visible, @"Enter on an unmatched mention must send its full literal without native handoff");
 
                 // Cmd+Shift+2 (Cmd+@) shortcut directly triggers native @ handoff with appended @
@@ -775,6 +1686,7 @@ int main(int argc, const char *argv[]) {
                 [controller.inputMirror updateMirroredText:@"请参考 @登录" selection:NSMakeRange(7, 0) appName:@"Antigravity" appIcon:nil];
                 [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
                 NSCAssert(controller.inputMirror.skillMenuVisible, @"Typing @登录 must match conversation mention");
+                [controller.inputMirror.textView keyDown:MirrorPickerKey(kVK_DownArrow, @"")];
                 [controller.inputMirror.textView keyDown:plainReturn];
                 NSCAssert([mentionHandoffCaptured isEqualToString:@"请参考 @修复登录超时问题"] && !controller.inputMirror.visible, @"Selecting a conversation mention must hand off @<title> to native @ picker");
 
@@ -784,6 +1696,7 @@ int main(int argc, const char *argv[]) {
                 spacedConv.summary = @"对话 · Codex任务管理器 · 回车在原应用绑定";
                 spacedConv.insertPrefix = @"@";
                 spacedConv.sourceLabel = @"对话";
+                spacedConv.itemKind = InputMirrorItemKindConversation;
                 spacedConv.requiresNativeHandoff = YES;
                 mentionHandoffCaptured = nil;
                 controller.inputMirror.overrideMentionsForTesting = @[spacedConv];
@@ -791,6 +1704,7 @@ int main(int argc, const char *argv[]) {
                 [controller.inputMirror updateMirroredText:@"请参考 @Mention" selection:NSMakeRange(12, 0) appName:@"Antigravity" appIcon:nil];
                 [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
                 NSCAssert(controller.inputMirror.skillMenuVisible, @"Typing @Mention must match spaced conversation title");
+                [controller.inputMirror.textView keyDown:MirrorPickerKey(kVK_DownArrow, @"")];
                 [controller.inputMirror.textView keyDown:plainReturn];
                 NSCAssert([mentionHandoffCaptured isEqualToString:@"请参考 @Compatibility"] && !controller.inputMirror.visible, @"Spaced conversation title must hand off a single space-free query token without duplicate @");
 
@@ -851,6 +1765,7 @@ int main(int argc, const char *argv[]) {
                 // Confirming Codex built-in '/compact' command triggers auto-confirmed native handoff
                 [controller.inputMirror updateMirroredText:@"/compact" selection:NSMakeRange(8, 0) appName:@"Codex" appIcon:nil];
                 [controller.inputMirror textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:controller.inputMirror.textView]];
+                [controller.inputMirror.textView keyDown:MirrorPickerKey(kVK_DownArrow, @"")];
                 [controller.inputMirror.textView keyDown:plainReturn];
                 NSCAssert([slashExecCaptured isEqualToString:@"/compact"] && controller.inputMirror.lastNativeHandoffAutoConfirmed && !controller.inputMirror.visible, @"Selecting Codex /compact command must trigger auto-confirmed native execution");
                 controller.inputMirror.overrideSlashCommandsForTesting = nil;
@@ -1126,20 +2041,17 @@ int main(int argc, const char *argv[]) {
                 [controller.inputMirror pruneExpiredHistoryEntriesWithReferenceTime:nowEpoch];
 
                 // Open history popover via Cmd+Y shortcut inside input box, test filter tabs, Copy to clipboard & Apply back into input box
-                NSString *savedClipboardString = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+                NSPasteboard *historyBoard = [NSPasteboard pasteboardWithUniqueName];
                 NSEvent *cmdY = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil characters:@"y" charactersIgnoringModifiers:@"y" isARepeat:NO keyCode:16];
                 NSCAssert([controller.inputMirror.textView performKeyEquivalent:cmdY] && controller.inputMirror.historyPanelVisible && !controller.inputMirror.hasUnreadArchivedDraft,
                           @"Cmd+Y inside mirror input must open history popover and clear unread badge");
                 [controller.inputMirror selectHistoryFilter:@"draft"];
                 NSCAssert(controller.inputMirror.filteredHistoryEntries.count == 1 && [controller.inputMirror.filteredHistoryEntries.firstObject.text isEqualToString:longLostDraft],
                           @"Draft filter must isolate unsent drafts");
-                NSCAssert([controller.inputMirror copyHistoryEntryAtIndex:0] &&
-                          [[NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] isEqualToString:longLostDraft],
-                          @"One-click Copy must place full history text onto system pasteboard");
-                if (savedClipboardString != nil) {
-                    [NSPasteboard.generalPasteboard clearContents];
-                    [NSPasteboard.generalPasteboard setString:savedClipboardString forType:NSPasteboardTypeString];
-                }
+                NSCAssert([controller.inputMirror copyHistoryEntryAtIndex:0 toPasteboard:historyBoard] &&
+                          [[historyBoard stringForType:NSPasteboardTypeString] isEqualToString:longLostDraft],
+                          @"One-click Copy must place the complete history text on the pasteboard");
+                [historyBoard releaseGlobally];
                 NSCAssert([controller.inputMirror applyHistoryEntryAtIndex:0 replaceExisting:YES] &&
                           !controller.inputMirror.historyPanelVisible &&
                           [controller.inputMirror.textView.string isEqualToString:longLostDraft],
@@ -1153,7 +2065,12 @@ int main(int argc, const char *argv[]) {
                 [controller.inputMirror.textView keyDown:plainReturn];
                 NSCAssert(controller.inputMirror.historyPanelVisible && [controller.inputMirror.textView.string isEqualToString:@""],
                           @"Confirming /history must strip trigger token and open history popover");
-                [controller.inputMirror hideHistoryPanel];
+                NSCAssert(controller.inputMirror.panel.firstResponder == controller.inputMirror.textView, @"Opening history must preserve editor focus");
+                [controller.inputMirror.panel makeFirstResponder:nil];
+                [controller.inputMirror.textView keyDown:escKey];
+                NSCAssert(!controller.inputMirror.historyPanelVisible && controller.inputMirror.visible &&
+                          controller.inputMirror.panel.firstResponder == controller.inputMirror.textView,
+                          @"Esc closes history and returns to the editor");
 
                 // Verify multiple manual cleanup methods: 24h cleanup, clearSentHistoryEntries (preserving drafts), single delete, and settings clear button
                 NSUInteger removed24h = [controller.inputMirror clearHistoryEntriesOlderThanInterval:86400.0 referenceTime:nowEpoch];
@@ -1278,6 +2195,7 @@ int main(int argc, const char *argv[]) {
                 [controller.inputMirror stop];
                 NSString *mirrorQADirectory = NSProcessInfo.processInfo.environment[@"BUDDY_MIRROR_QA_DIRECTORY"];
                 if (mirrorQADirectory.length) {
+                    RenderMirrorStylePreviews(mirrorQADirectory);
                     [controller.inputMirror showPreviewSample];
                     [controller.inputMirror updateMirroredText:@"" selection:NSMakeRange(0, 0) appName:@"Codex" appIcon:nil];
                     NSCAssert([controller.inputMirror.textView.mirrorPlaceholder isEqualToString:@"在这里输入，回车发送 · Shift+Enter 换行"], @"Input hint must explain send and newline concisely");
@@ -1333,7 +2251,7 @@ int main(int argc, const char *argv[]) {
                     scene.intensity = 0.8; scene.message = messages[73];
                     NSBitmapImageRep *card = RenderCelebration(scene);
                     NSColor *surface = [[card colorAtX:100 y:100] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
-                    NSCAssert(fabs(surface.alphaComponent-0.9) < 0.02 && surface.redComponent < 0.3 && surface.blueComponent < 0.35 && [card colorAtX:0 y:0].alphaComponent < 0.01, @"Game scenes must use a 90 percent background with clear rounded corners");
+                    NSCAssert(surface.alphaComponent > 0.95 && [card colorAtX:0 y:0].alphaComponent < 0.01, @"Printed scenes have a legible stock and clear rounded corners");
                     for (NSValue *corner in @[[NSValue valueWithPoint:NSMakePoint(2,2)],[NSValue valueWithPoint:NSMakePoint(597,2)],[NSValue valueWithPoint:NSMakePoint(2,457)],[NSValue valueWithPoint:NSMakePoint(597,457)]]) {
                         NSPoint point = corner.pointValue;
                         NSCAssert([card colorAtX:point.x y:point.y].alphaComponent < 0.01, @"All four rendered corners must be transparent");
@@ -1341,9 +2259,10 @@ int main(int argc, const char *argv[]) {
                     NSCAssert([card colorAtX:0 y:230].alphaComponent > 0.88 && [card colorAtX:300 y:0].alphaComponent > 0.88, @"Rounded clipping must retain the straight edge midpoints");
                     if (style >= 5) {
                         NSData *idle = [card representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                        scene.testPointer = [NSValue valueWithPoint:NSMakePoint(154,238)];
+                        // The ticket moves the scene above its paper footer. Exercise the left bubble in the settled frame.
+                        scene.testPointer = [NSValue valueWithPoint:NSMakePoint(156,255)];
                         NSData *hover = [RenderCelebration(scene) representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                        NSCAssert(![idle isEqual:hover], @"Each new effect must react to the pointer");
+                        NSCAssert(![idle isEqual:hover], @"Style %ld must react to a pointer within its artwork", (long)style);
                         scene.reducedMotion = YES;
                         NSData *staticHover = [RenderCelebration(scene) representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
                         scene.testPointer = nil;

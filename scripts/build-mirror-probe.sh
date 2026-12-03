@@ -58,7 +58,7 @@ build_probe_bundle() {
         local sources=($NATIVE_SOURCES)
         sources=(${sources:#Sources/TaskPanel.m})
         sources=(${sources:#Sources/InputMirror.m})
-        clang -fobjc-arc -Wno-deprecated-declarations -I Sources -lsqlite3 -framework AppKit -framework WebKit -framework QuartzCore -framework CoreImage -framework CoreVideo -weak_framework Vision -framework ApplicationServices -framework Carbon "$source" $sources -o "$app/Contents/MacOS/$name"
+        clang -fobjc-arc -Wno-deprecated-declarations -I Sources -lsqlite3 -framework AppKit -framework WebKit -framework QuartzCore -framework CoreImage -framework ImageIO -framework CoreVideo -weak_framework Vision -framework ApplicationServices -framework Carbon "$source" $sources -o "$app/Contents/MacOS/$name"
         cp "$probe_build_root/pending-probe-config.json" "$app/Contents/Resources/probe-config.json"
     fi
     codesign --force --sign "$probe_sign_identity" "$app"

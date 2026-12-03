@@ -1,6 +1,7 @@
 #import "Mascot.h"
 #import "PanelTheme.h"
 #import <Vision/Vision.h>
+#import <ImageIO/ImageIO.h>
 #import <CoreImage/CoreImage.h>
 #import <CoreVideo/CoreVideo.h>
 #include <stdlib.h>
@@ -57,12 +58,12 @@ BOOL MascotHasCustomAvatarOriginal(void) {
 
 NSArray<NSDictionary *> *MascotCatalog(void) {
     return @[
-        @{@"id":@"foreman",@"name":@"工头喵",@"description":@"安全帽一戴，今天也把进度安排明白。"},
-        @{@"id":@"inspector",@"name":@"督督喵",@"description":@"眼镜后的小眼神，每一份交付都盯得很稳。"},
-        @{@"id":@"fisher",@"name":@"摸鱼喵",@"description":@"把活交给 AI，把空闲留给自己。"},
-        @{@"id":@"electric",@"name":@"闪电喵",@"description":@"耳机一戴，任务开跑；有结果就来报。"},
-        @{@"id":@"fortune",@"name":@"发财喵",@"description":@"一件件收工，一点点攒下成就感。"},
-        @{@"id":@"cosmic",@"name":@"星舰喵",@"description":@"巡航你的任务星球，把成果带回地面。"}
+        @{@"id":@"foreman",@"artwork":@"role-foreman.png",@"name":@"工头喵",@"description":@"安全帽一戴，今天也把进度安排明白。"},
+        @{@"id":@"inspector",@"artwork":@"role-inspector.png",@"name":@"督督喵",@"description":@"眼镜后的小眼神，每一份交付都盯得很稳。"},
+        @{@"id":@"fisher",@"artwork":@"role-fisher.png",@"name":@"摸鱼喵",@"description":@"把活交给 AI，把空闲留给自己。"},
+        @{@"id":@"electric",@"artwork":@"role-electric.png",@"name":@"闪电喵",@"description":@"耳机一戴，任务开跑；有结果就来报。"},
+        @{@"id":@"fortune",@"artwork":@"role-fortune.png",@"name":@"发财喵",@"description":@"一件件收工，一点点攒下成就感。"},
+        @{@"id":@"cosmic",@"artwork":@"role-cosmic.png",@"name":@"星舰喵",@"description":@"巡航你的任务星球，把成果带回地面。"}
     ];
 }
 
@@ -107,29 +108,47 @@ NSDictionary *MascotDefinition(NSString *identifier) {
     return MascotCatalog().firstObject;
 }
 
-static NSString *ResolvePresetAvatarPath(NSString *filename) {
-    if (!filename.length) return nil;
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSMutableArray<NSString *> *candidates = [NSMutableArray array];
-    NSString *resPath = NSBundle.mainBundle.resourcePath;
-    if (resPath.length) {
-        [candidates addObject:[[resPath stringByAppendingPathComponent:@"avatars"] stringByAppendingPathComponent:filename]];
-        [candidates addObject:[resPath stringByAppendingPathComponent:filename]];
+static BOOL IsPortraitOfSize(NSString *path, NSUInteger side) {
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    if (!source) return NO;
+    NSDictionary *info = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+    BOOL valid = CGImageSourceGetCount(source) == 1 &&
+        [info[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue] == side &&
+        [info[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue] == side;
+    CFRelease(source);
+    return valid;
+}
+
+NSString *MascotArtworkPath(NSString *filename) {
+    if (!filename.length || ![filename isEqualToString:filename.lastPathComponent]) return nil;
+    NSUInteger portraitSide = 0;
+    if ([filename.pathExtension isEqual:@"png"] && [filename hasPrefix:@"avatar-"]) portraitSide = 320;
+    else if ([filename.pathExtension isEqual:@"png"] && [filename hasPrefix:@"role-"]) portraitSide = 384;
+    else if (![filename isEqual:@"motion-manifest.json"] &&
+             (![filename.pathExtension isEqual:@"webp"] || ![filename hasPrefix:@"motion-"])) return nil;
+
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSArray<NSString *> *directories;
+    if ([bundle.bundlePath.pathExtension.lowercaseString isEqualToString:@"app"]) {
+        directories = @[[bundle.resourcePath stringByAppendingPathComponent:@"avatars"]];
+    } else {
+        // Standalone hosts may live beside identically named artist's pose sheets.
+        NSString *execDir = bundle.executablePath.stringByDeletingLastPathComponent;
+        NSString *parent = execDir.stringByDeletingLastPathComponent;
+        NSString *cwd = NSFileManager.defaultManager.currentDirectoryPath;
+        directories = @[
+            [execDir stringByAppendingPathComponent:@"avatars"],
+            [parent stringByAppendingPathComponent:@"Resources/avatars"],
+            [parent stringByAppendingPathComponent:@"assets/avatars"],
+            [cwd stringByAppendingPathComponent:@"assets/avatars"],
+            [cwd stringByAppendingPathComponent:@"build/avatars"],
+            [NSHomeDirectory() stringByAppendingPathComponent:@".codex/bin/avatars"]
+        ];
     }
-    NSString *execDir = NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
-    if (execDir.length) {
-        [candidates addObject:[[execDir stringByAppendingPathComponent:@"avatars"] stringByAppendingPathComponent:filename]];
-        [candidates addObject:[[[execDir stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Resources/avatars"] stringByAppendingPathComponent:filename]];
-        [candidates addObject:[[[execDir stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"assets/avatars"] stringByAppendingPathComponent:filename]];
-    }
-    NSString *cwd = fm.currentDirectoryPath;
-    if (cwd.length) {
-        [candidates addObject:[[cwd stringByAppendingPathComponent:@"assets/avatars"] stringByAppendingPathComponent:filename]];
-        [candidates addObject:[[cwd stringByAppendingPathComponent:@"build/avatars"] stringByAppendingPathComponent:filename]];
-    }
-    [candidates addObject:[[NSHomeDirectory() stringByAppendingPathComponent:@".codex/bin/avatars"] stringByAppendingPathComponent:filename]];
-    for (NSString *path in candidates) {
-        if ([fm fileExistsAtPath:path]) return path;
+    for (NSString *directory in directories) {
+        NSString *path = [directory stringByAppendingPathComponent:filename];
+        if ([NSFileManager.defaultManager fileExistsAtPath:path] &&
+            (!portraitSide || IsPortraitOfSize(path, portraitSide))) return path;
     }
     return nil;
 }
@@ -147,14 +166,14 @@ static NSImage *ResolvedAvatarBitmapImage(NSDictionary *definition) {
         if (img) AvatarCache()[cacheKey] = img;
         return img;
     }
-    NSString *filename = definition[@"image"];
-    if (!filename.length) return nil;
-    NSImage *cached = AvatarCache()[identifier];
+    NSString *filename = definition[@"artwork"] ?: definition[@"image"];
+    if (![filename.pathExtension isEqualToString:@"png"]) return nil;
+    NSImage *cached = AvatarCache()[filename];
     if (cached) return cached;
-    NSString *path = ResolvePresetAvatarPath(filename);
+    NSString *path = MascotArtworkPath(filename);
     if (!path.length) return nil;
     NSImage *img = [[NSImage alloc] initWithContentsOfFile:path];
-    if (img) AvatarCache()[identifier] = img;
+    if (img) AvatarCache()[filename] = img;
     return img;
 }
 
@@ -566,7 +585,25 @@ void DrawMascot(NSString *identifier, NSRect rect, NSString *state) {
             [[Hex(0xFFD166) colorWithAlphaComponent:0.22] setFill];
             [[NSBezierPath bezierPathWithOvalInRect:glow] fill];
         }
+        BOOL roleFinished = definition[@"artwork"] && [state isEqual:@"completed"];
+        if (roleFinished) target = NSInsetRect(target, side * .045, side * .045);
+        if (definition[@"artwork"] && bitmapAvatar.size.width > 0 && bitmapAvatar.size.height > 0) {
+            CGFloat scale = MIN(NSWidth(target)/bitmapAvatar.size.width, NSHeight(target)/bitmapAvatar.size.height);
+            NSSize size = NSMakeSize(bitmapAvatar.size.width * scale, bitmapAvatar.size.height * scale);
+            target = NSMakeRect(NSMidX(target)-size.width/2, NSMidY(target)-size.height/2, size.width, size.height);
+        }
         [bitmapAvatar drawInRect:target fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:nil];
+        if (roleFinished) {
+            CGFloat r = side * .13, x = NSMaxX(target) - r * .6, y = NSMaxY(target) - r;
+            NSBezierPath *star = [NSBezierPath bezierPath];
+            for (NSInteger i = 0; i < 8; i++) {
+                CGFloat a = i * M_PI_4, length = i % 2 ? r * .33 : r;
+                NSPoint p = NSMakePoint(x + cos(a)*length, y + sin(a)*length);
+                if (i) [star lineToPoint:p]; else [star moveToPoint:p];
+            }
+            [star closePath];
+            Shape(star, Hex(0xFFDF72), MAX(.5, side * .012));
+        }
         [NSGraphicsContext restoreGraphicsState];
         return;
     }

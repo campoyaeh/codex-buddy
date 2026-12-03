@@ -11,8 +11,29 @@ const NSTimeInterval kMirrorPollInterval = 0.08;
 const NSTimeInterval kMirrorHideGraceInterval = 0.22;
 
 
+static NSDictionary<NSNumber *, NSString *> *IMStyleNames(void) {
+    static NSDictionary *names;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        names = @{@(InputMirrorStyleGlass): @"毛玻璃极简",
+                  @(InputMirrorStylePrinter): @"针式打印机",
+                  @(InputMirrorStyleKraft): @"牛皮纸档案",
+                  @(InputMirrorStyleBlueprint): @"工程蓝图",
+                  @(InputMirrorStyleVinyl): @"黑胶唱片"};
+    });
+    return names;
+}
+
+NSArray<NSNumber *> *InputMirrorStyleIDs(void) {
+    return [IMStyleNames().allKeys sortedArrayUsingSelector:@selector(compare:)];
+}
+
 NSArray<NSString *> *InputMirrorStyleTitles(void) {
-    return @[@"毛玻璃极简", @"墨玉暗夜", @"柔纸暖光", @"霓虹终端"];
+    return [IMStyleNames() objectsForKeys:InputMirrorStyleIDs() notFoundMarker:@""];
+}
+
+InputMirrorStyle IMResolvedMirrorStyle(NSInteger savedID) {
+    return IMStyleNames()[@(savedID)] ? (InputMirrorStyle)savedID : InputMirrorStyleGlass;
 }
 
 BOOL InputMirrorIsSupportedAIApp(NSString *bundleID, NSString *appName) {
@@ -142,6 +163,44 @@ NSString *IMNormalizePlaceholderCandidate(NSString *s) {
     return [[s stringByTrimmingCharactersInSet:trim] lowercaseString];
 }
 
+BOOL IMIsKnownComposerPlaceholder(NSString *text) {
+    NSString *normalized = IMNormalizePlaceholderCandidate(text);
+    static NSSet<NSString *> *knownPlaceholders = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        knownPlaceholders = [NSSet setWithArray:@[
+            @"和 codex 一起工作",
+            @"ask codex",
+            @"ask codex anything",
+            @"ask anything",
+            @"ask anything, @ to mention, / for workflows",
+            @"ask anything, @ to mention",
+            @"ask antigravity",
+            @"message claude",
+            @"reply to claude",
+            @"how can i help you today?",
+            @"how can i help you today",
+            @"plan, search, build anything",
+            @"plan, @ for context, / for commands",
+            @"ask cursor",
+            @"ask windsurf",
+            @"ask trae",
+            @"ask codebuddy",
+            @"ask qoder",
+            @"输入消息",
+            @"请输入消息",
+            @"输入你的问题",
+            @"请输入你的问题",
+            @"发消息",
+            @"给千问发消息",
+            @"向千问提问",
+            @"问点什么",
+            @"随便问点什么"
+        ]];
+    });
+    return [knownPlaceholders containsObject:normalized];
+}
+
 BOOL InputMirrorIsPlaceholderText(NSString *text,
                                   NSString *placeholderAttr,
                                   NSString *descriptionAttr,
@@ -162,44 +221,9 @@ BOOL InputMirrorIsPlaceholderText(NSString *text,
         }
     }
 
-    // Only apply known AI-app placeholder fallback when cursor is still at {0, 0} (empty input with CSS ::before placeholder)
+    // Only apply the known composer fallback at the original empty-input cursor.
     if (selection.location == 0 && selection.length == 0) {
-        static NSSet<NSString *> *knownPlaceholders = nil;
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^{
-            knownPlaceholders = [NSSet setWithArray:@[
-                @"和 codex 一起工作",
-                @"ask codex",
-                @"ask codex anything",
-                @"ask anything",
-                @"ask anything, @ to mention, / for workflows",
-                @"ask anything, @ to mention",
-                @"ask antigravity",
-                @"message claude",
-                @"reply to claude",
-                @"how can i help you today?",
-                @"how can i help you today",
-                @"plan, search, build anything",
-                @"plan, @ for context, / for commands",
-                @"ask cursor",
-                @"ask windsurf",
-                @"ask trae",
-                @"ask codebuddy",
-                @"ask qoder",
-                @"输入消息",
-                @"请输入消息",
-                @"输入你的问题",
-                @"请输入你的问题",
-                @"发消息",
-                @"给千问发消息",
-                @"向千问提问",
-                @"问点什么",
-                @"随便问点什么"
-            ]];
-        });
-        if ([knownPlaceholders containsObject:normText]) {
-            return YES;
-        }
+        return IMIsKnownComposerPlaceholder(normText);
     }
     return NO;
 }
@@ -675,6 +699,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
         @"createdAt": @(self.createdAt),
         @"updatedAt": @(self.updatedAt),
         @"wasSent": @(self.wasSent),
+        @"manualRecoveryOnly": @(self.manualRecoveryOnly),
         @"scopeKey": [self.scopeStrength isEqual:@"strong"] && IMDraftScopeStrengthForKey(self.scopeKey)==IMDraftScopeStrong ? self.scopeKey : @"",
         @"scopeStrength": self.scopeStrength ?: @"weak",
     };
@@ -697,6 +722,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
     entry.createdAt = created;
     entry.updatedAt = updated;
     entry.wasSent = [dict[@"wasSent"] respondsToSelector:@selector(boolValue)] ? [dict[@"wasSent"] boolValue] : NO;
+    entry.manualRecoveryOnly = [dict[@"manualRecoveryOnly"] respondsToSelector:@selector(boolValue)] ? [dict[@"manualRecoveryOnly"] boolValue] : NO;
     entry.scopeStrength = [@[@"strong",@"medium",@"weak"] containsObject:dict[@"scopeStrength"]] ? dict[@"scopeStrength"] : @"weak";
     NSString *scope=[dict[@"scopeKey"] isKindOfClass:NSString.class] ? dict[@"scopeKey"] : @"";
     entry.scopeKey = [entry.scopeStrength isEqual:@"strong"] && IMDraftScopeStrengthForKey(scope)==IMDraftScopeStrong ? scope : @"";

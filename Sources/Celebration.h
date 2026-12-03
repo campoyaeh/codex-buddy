@@ -9,6 +9,7 @@ FOUNDATION_EXPORT const NSInteger CelebrationRandomStyle;
 FOUNDATION_EXPORT NSArray<NSString *> *CelebrationStyleTitles(void);
 FOUNDATION_EXPORT NSInteger CelebrationPlaybackStyle(NSInteger selection, NSInteger previous);
 FOUNDATION_EXPORT NSRect CelebrationOverlayFrame(NSRect visibleFrame);
+FOUNDATION_EXPORT NSRect CelebrationFrameAvoidingWindows(NSRect visibleFrame, NSArray<NSValue *> *protectedFrames);
 FOUNDATION_EXPORT NSArray<NSString *> *CelebrationMessages(void);
 FOUNDATION_EXPORT NSString *CelebrationRandomMessage(NSString *previous);
 
@@ -36,6 +37,7 @@ FOUNDATION_EXPORT NSString *CelebrationRandomMessage(NSString *previous);
 @property(copy) NSString *lastMessage;
 @property(copy) void (^settingDidChange)(NSString *key);
 @property(copy) void (^settingSaveFailed)(NSError *error);
+@property(copy) NSArray<NSValue *> *(^protectedWindowFrames)(void);
 @property(copy) void (^previewInputMirror)(void);
 @property(copy) void (^resetInputMirrorPosition)(void);
 @property(copy) void (^clearInputMirrorHistory)(void);

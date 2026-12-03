@@ -5,12 +5,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, InputMirrorStyle) {
     InputMirrorStyleGlass = 0,
-    InputMirrorStyleObsidian = 1,
-    InputMirrorStylePaper = 2,
-    InputMirrorStyleTerminal = 3,
+    // Retired settings IDs 1–3 are reserved.
+    InputMirrorStylePrinter = 4,
+    InputMirrorStyleKraft = 5,
+    InputMirrorStyleBlueprint = 6,
+    InputMirrorStyleVinyl = 7,
 };
 
 FOUNDATION_EXPORT NSArray<NSString *> *InputMirrorStyleTitles(void);
+FOUNDATION_EXPORT NSArray<NSNumber *> *InputMirrorStyleIDs(void);
+FOUNDATION_EXPORT InputMirrorStyle IMResolvedMirrorStyle(NSInteger savedID);
 
 FOUNDATION_EXPORT BOOL InputMirrorIsSupportedAIApp(NSString * _Nullable bundleID,
                                                    NSString * _Nullable appName);
@@ -94,6 +98,7 @@ FOUNDATION_EXPORT const NSTimeInterval InputMirrorHistoryRetentionSeconds;
 @property(nonatomic) NSTimeInterval createdAt;
 @property(nonatomic) NSTimeInterval updatedAt;
 @property(nonatomic) BOOL wasSent;
+@property(nonatomic) BOOL manualRecoveryOnly;
 @property(nonatomic, copy) NSString *scopeKey;
 @property(nonatomic, copy) NSString *scopeStrength;
 @end
@@ -218,6 +223,7 @@ FOUNDATION_EXPORT NSArray<InputMirrorSkillItem *> *InputMirrorFilterSkills(NSArr
 @property(nonatomic, readonly) BOOL awaitingUserClickAfterJump;
 @property(nonatomic, readonly) BOOL hasUnsyncedEdits;
 @property(nonatomic, readonly) BOOL historyPanelVisible;
+@property(nonatomic, readonly) NSArray<NSValue *> *visibleWindowFrames;
 @property(nonatomic, readonly) BOOL hasUnreadArchivedDraft;
 @property(nonatomic, copy) NSString *historyStoragePath;
 @property(nonatomic, copy, readonly) NSArray<InputMirrorHistoryEntry *> *historyEntries;

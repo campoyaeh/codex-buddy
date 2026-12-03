@@ -3,19 +3,26 @@
 const NSTimeInterval InputMirrorHistoryRetentionSeconds=7.0*86400.0;
 const NSUInteger kMirrorHistoryMaxEntries=200;
 NSString *IMCompactHistoryNoWhitespace(NSString *raw) {
-    if (!raw.length) return @"";
-    NSMutableString *out = [NSMutableString stringWithCapacity:raw.length];
-    NSCharacterSet *ws = NSCharacterSet.whitespaceAndNewlineCharacterSet;
-    for (NSUInteger i = 0; i < raw.length; i++) {
-        unichar c = [raw characterAtIndex:i];
-        if (![ws characterIsMember:c] && c != 0x00A0 && c != 0x200B) {
-            [out appendFormat:@"%C", c];
-        }
+    static NSCharacterSet *ignored;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableCharacterSet *set = [NSCharacterSet.whitespaceAndNewlineCharacterSet mutableCopy];
+        [set addCharactersInString:@"\u00A0\u200B"];
+        ignored = set;
+    });
+    return [[raw ?: @"" componentsSeparatedByCharactersInSet:ignored] componentsJoinedByString:@""];
+}
+
+BOOL IMContainsOnlyRepeatedCopies(NSString *value, NSString *unit) {
+    if (!unit.length || value.length <= unit.length || value.length % unit.length) return NO;
+    for (NSUInteger start = 0; start < value.length; start += unit.length) {
+        if ([value compare:unit options:NSLiteralSearch range:NSMakeRange(start, unit.length)] != NSOrderedSame) return NO;
     }
-    return out;
+    return YES;
 }
 
 static BOOL IMHistoryEntriesSameSource(InputMirrorHistoryEntry *a, InputMirrorHistoryEntry *b) {
+    if (a.manualRecoveryOnly != b.manualRecoveryOnly) return NO;
     if ((a.scopeKey.length || b.scopeKey.length) && ![(a.scopeKey ?: @"") isEqual:(b.scopeKey ?: @"")]) return NO;
     if (a.bundleID.length > 0 && b.bundleID.length > 0) {
         return [a.bundleID.lowercaseString isEqualToString:b.bundleID.lowercaseString];
@@ -37,6 +44,7 @@ static BOOL IMShouldAbsorbOlderUnsentDraft(InputMirrorHistoryEntry *newer, Input
     NSString *normOld = IMCompactHistoryNoWhitespace(olderDraft.text);
     if (!normNew.length || !normOld.length) return NO;
     if ([normNew isEqualToString:normOld]) return YES;
+    if (!newer.wasSent && normOld.length >= 8 && IMContainsOnlyRepeatedCopies(normNew, normOld)) return NO;
 
     // Never let an accidental massive deletion overwrite a longer draft!
     double minRatio = newer.wasSent ? 0.65 : 0.75;
@@ -72,8 +80,6 @@ static BOOL IMShouldAbsorbOlderUnsentDraft(InputMirrorHistoryEntry *newer, Input
 }
 
 
-#import "InputMirrorHistoryStore.h"
-#import "InputMirrorInternal.h"
 @implementation InputMirrorHistoryStore
 - (instancetype)initWithPath:(NSString *)path { if ((self=[super init])) { _path=[path copy]; _entries=NSMutableArray.new; } return self; }
 - (BOOL)deduplicateHistoryEntriesInPlace {

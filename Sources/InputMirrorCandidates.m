@@ -102,13 +102,16 @@ NSArray<InputMirrorSyncSegment *> *InputMirrorBuildSyncSegments(NSString *text,
     return segments;
 }
 
+static BOOL IMIsCJKPunctuation(unichar c) {
+    return (c >= 0x3000 && c <= 0x303F) ||
+           (c >= 0xFF01 && c <= 0xFF65 && [NSCharacterSet.punctuationCharacterSet characterIsMember:c]);
+}
+
 BOOL IMIsAtTriggerBoundaryChar(unichar c) {
-    if (IMIsTriggerBoundaryChar(c)) return YES;
+    if (IMIsTriggerBoundaryChar(c) || IMIsCJKPunctuation(c)) return YES;
     if (c == '(' || c == '[' || c == '{' || c == '<' || c == ',' || c == ';' || c == ':') return YES;
-    if (c == 0x3001 || c == 0x3002 || c == 0xFF0C || c == 0xFF1A || c == 0xFF08 || c == 0x3010) return YES;
-    // Allow CJK ideographs directly before '@' (e.g. "帮我看看@README.md") while rejecting ASCII email local parts
-    if (c >= 0x4E00 && c <= 0x9FFF) return YES;
-    return NO;
+    return (c >= 0x3400 && c <= 0x9FFF) || (c >= 0x3040 && c <= 0x30FF) ||
+           (c >= 0xAC00 && c <= 0xD7A3);
 }
 
 static BOOL IMExactChipTextMatches(NSString *expected, NSString *actual, NSSet<NSString *> *tokens,
@@ -211,7 +214,10 @@ InputMirrorSkillTrigger InputMirrorParseSkillTrigger(NSString *text,
             return result;
         }
         if (c == '/' || c == '$') {
-            if (!sawInnerSlash && (idx == 0 || IMIsTriggerBoundaryChar([text characterAtIndex:(NSUInteger)(idx - 1)]))) {
+            unichar previous = idx > 0 ? [text characterAtIndex:(NSUInteger)idx - 1] : 0;
+            BOOL boundary = c == '$' ? IMIsAtTriggerBoundaryChar(previous)
+                                     : IMIsTriggerBoundaryChar(previous) || IMIsCJKPunctuation(previous);
+            if (!sawInnerSlash && (idx == 0 || boundary)) {
                 NSUInteger tokenLoc = (NSUInteger)idx;
                 NSUInteger tokenLen = caret - tokenLoc;
                 result.active = YES;

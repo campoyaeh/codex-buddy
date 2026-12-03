@@ -4,6 +4,7 @@ FOUNDATION_EXPORT NSArray<NSDictionary *> *MascotCatalog(void);
 FOUNDATION_EXPORT NSArray<NSDictionary *> *PresetAvatarCatalog(void);
 FOUNDATION_EXPORT NSArray<NSDictionary *> *AllMascotCatalog(void);
 FOUNDATION_EXPORT NSDictionary *MascotDefinition(NSString *identifier);
+FOUNDATION_EXPORT NSString *MascotArtworkPath(NSString *filename);
 FOUNDATION_EXPORT NSImage *MascotImage(NSString *identifier, CGFloat size);
 FOUNDATION_EXPORT void DrawMascot(NSString *identifier, NSRect rect, NSString *state);
 

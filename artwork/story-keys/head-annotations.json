@@ -1,0 +1,3693 @@
+{
+  "schema": 1,
+  "method": "manual anatomical two-point landmarks; source endpoints in full PNG pixel coordinates; original strips remain 1x",
+  "originals": {
+    "avatar_thumbsup-stamp": {
+      "source": "artwork/motion-keys/avatar_thumbsup-stamp.png",
+      "sha256": "6d96b915d9e67a0d88bdba4785cb1c90cb2c7ad7ba358b506a8436874d1408eb",
+      "heads": [
+        [
+          [
+            128,
+            6
+          ],
+          [
+            141,
+            69
+          ]
+        ],
+        [
+          [
+            96,
+            19
+          ],
+          [
+            109,
+            91
+          ]
+        ],
+        [
+          [
+            86,
+            9
+          ],
+          [
+            111,
+            73
+          ]
+        ],
+        [
+          [
+            99,
+            6
+          ],
+          [
+            114,
+            71
+          ]
+        ]
+      ]
+    },
+    "avatar_thumbsup-trophy": {
+      "source": "artwork/motion-keys/avatar_thumbsup-trophy.png",
+      "sha256": "88aafcec83ea6b00e5706e7ed2bd417c4e27903eda9f2a6c007b92ef51a2f0c7",
+      "heads": [
+        [
+          [
+            101,
+            9
+          ],
+          [
+            121,
+            70
+          ]
+        ],
+        [
+          [
+            90,
+            31
+          ],
+          [
+            105,
+            83
+          ]
+        ],
+        [
+          [
+            95,
+            35
+          ],
+          [
+            117,
+            87
+          ]
+        ],
+        [
+          [
+            99,
+            13
+          ],
+          [
+            122,
+            70
+          ]
+        ]
+      ]
+    },
+    "avatar_sunny-podium": {
+      "source": "artwork/motion-keys/avatar_sunny-podium.png",
+      "sha256": "512eb2d1b31ecf3a7eeb480e9702714dccd1c72999eeef9c9c411d616747a3fe",
+      "heads": [
+        [
+          [
+            120,
+            29
+          ],
+          [
+            136,
+            103
+          ]
+        ],
+        [
+          [
+            110,
+            10
+          ],
+          [
+            122,
+            83
+          ]
+        ],
+        [
+          [
+            117,
+            11
+          ],
+          [
+            139,
+            83
+          ]
+        ],
+        [
+          [
+            121,
+            20
+          ],
+          [
+            142,
+            97
+          ]
+        ]
+      ]
+    },
+    "avatar_sunny-pompom": {
+      "source": "artwork/motion-keys/avatar_sunny-pompom.png",
+      "sha256": "5d2e4f854eca1057b869042b48dcffe62e763c15aa0d0b51670affda361aae46",
+      "heads": [
+        [
+          [
+            119,
+            23
+          ],
+          [
+            125,
+            105
+          ]
+        ],
+        [
+          [
+            124,
+            23
+          ],
+          [
+            130,
+            99
+          ]
+        ],
+        [
+          [
+            123,
+            31
+          ],
+          [
+            130,
+            111
+          ]
+        ],
+        [
+          [
+            124,
+            18
+          ],
+          [
+            130,
+            88
+          ]
+        ]
+      ]
+    },
+    "avatar_aloha-chair": {
+      "source": "artwork/motion-keys/avatar_aloha-chair.png",
+      "sha256": "ae7d4c3e3c3c7b9fc74528028c5717df192b8daef077b2236fe5bd8af2c507e6",
+      "heads": [
+        [
+          [
+            152,
+            7
+          ],
+          [
+            142,
+            70
+          ]
+        ],
+        [
+          [
+            138,
+            7
+          ],
+          [
+            150,
+            79
+          ]
+        ],
+        [
+          [
+            103,
+            14
+          ],
+          [
+            119,
+            83
+          ]
+        ],
+        [
+          [
+            128,
+            7
+          ],
+          [
+            130,
+            69
+          ]
+        ]
+      ]
+    },
+    "avatar_aloha-flamingo": {
+      "source": "artwork/motion-keys/avatar_aloha-flamingo.png",
+      "sha256": "b075dab67c15120b50acf506daac4bfa61076d935bc87754b199bd7c47e476d6",
+      "heads": [
+        [
+          [
+            112,
+            7
+          ],
+          [
+            122,
+            70
+          ]
+        ],
+        [
+          [
+            110,
+            10
+          ],
+          [
+            121,
+            75
+          ]
+        ],
+        [
+          [
+            114,
+            20
+          ],
+          [
+            126,
+            78
+          ]
+        ],
+        [
+          [
+            110,
+            7
+          ],
+          [
+            127,
+            65
+          ]
+        ]
+      ]
+    },
+    "avatar_bear-net": {
+      "source": "artwork/motion-keys/avatar_bear-net.png",
+      "sha256": "02e17e67427f144ea6c7457c80711b4a642273b32d1571e88d18df46105db761",
+      "heads": [
+        [
+          [
+            117,
+            14
+          ],
+          [
+            128,
+            101
+          ]
+        ],
+        [
+          [
+            137,
+            24
+          ],
+          [
+            148,
+            104
+          ]
+        ],
+        [
+          [
+            152,
+            17
+          ],
+          [
+            139,
+            109
+          ]
+        ],
+        [
+          [
+            126,
+            7
+          ],
+          [
+            133,
+            92
+          ]
+        ]
+      ]
+    },
+    "avatar_bear-returnkey": {
+      "source": "artwork/motion-keys/avatar_bear-returnkey.png",
+      "sha256": "086f964ff43a87a3c9025e2e288dbc021107ba4f1d51664ffcaeec2d7147bd2a",
+      "heads": [
+        [
+          [
+            93,
+            14
+          ],
+          [
+            99,
+            91
+          ]
+        ],
+        [
+          [
+            128,
+            12
+          ],
+          [
+            131,
+            85
+          ]
+        ],
+        [
+          [
+            130,
+            35
+          ],
+          [
+            131,
+            109
+          ]
+        ],
+        [
+          [
+            107,
+            6
+          ],
+          [
+            129,
+            70
+          ]
+        ]
+      ]
+    },
+    "avatar_polo-slalom": {
+      "source": "artwork/motion-keys/avatar_polo-slalom.png",
+      "sha256": "f3d7366ec5b244b6ec111091182482412c5e0c900938ea23d3080ea4674941f4",
+      "heads": [
+        [
+          [
+            103,
+            25
+          ],
+          [
+            112,
+            82
+          ]
+        ],
+        [
+          [
+            134,
+            29
+          ],
+          [
+            143,
+            87
+          ]
+        ],
+        [
+          [
+            116,
+            9
+          ],
+          [
+            123,
+            59
+          ]
+        ],
+        [
+          [
+            127,
+            29
+          ],
+          [
+            133,
+            77
+          ]
+        ]
+      ]
+    },
+    "avatar_polo-paddle": {
+      "source": "artwork/motion-keys/avatar_polo-paddle.png",
+      "sha256": "c0fcd7987cd58bb5ba96bfbb3af4ed512640196a4f268cc06dad8e44709eeab0",
+      "heads": [
+        [
+          [
+            120,
+            7
+          ],
+          [
+            122,
+            68
+          ]
+        ],
+        [
+          [
+            107,
+            14
+          ],
+          [
+            120,
+            78
+          ]
+        ],
+        [
+          [
+            99,
+            17
+          ],
+          [
+            110,
+            79
+          ]
+        ],
+        [
+          [
+            119,
+            7
+          ],
+          [
+            132,
+            65
+          ]
+        ]
+      ]
+    },
+    "avatar_knitboy-scarf": {
+      "source": "artwork/motion-keys/avatar_knitboy-scarf.png",
+      "sha256": "919137ea4a677b9ac4654a536ec1bff8856d819505503972dd0e9e101854a0a8",
+      "heads": [
+        [
+          [
+            143,
+            10
+          ],
+          [
+            139,
+            75
+          ]
+        ],
+        [
+          [
+            135,
+            12
+          ],
+          [
+            134,
+            70
+          ]
+        ],
+        [
+          [
+            128,
+            15
+          ],
+          [
+            134,
+            73
+          ]
+        ],
+        [
+          [
+            104,
+            5
+          ],
+          [
+            112,
+            58
+          ]
+        ]
+      ]
+    },
+    "inspector-glasses": {
+      "source": "artwork/motion-keys/inspector-glasses.png",
+      "sha256": "814d701fd491fd97294d6ff4cb8355445c2088e468b2a5fa9457133c52ce27a9",
+      "heads": [
+        [
+          [
+            100,
+            9
+          ],
+          [
+            109,
+            68
+          ]
+        ],
+        [
+          [
+            102,
+            12
+          ],
+          [
+            110,
+            72
+          ]
+        ],
+        [
+          [
+            107,
+            16
+          ],
+          [
+            112,
+            74
+          ]
+        ],
+        [
+          [
+            106,
+            16
+          ],
+          [
+            112,
+            74
+          ]
+        ],
+        [
+          [
+            101,
+            17
+          ],
+          [
+            108,
+            75
+          ]
+        ],
+        [
+          [
+            101,
+            14
+          ],
+          [
+            107,
+            71
+          ]
+        ],
+        [
+          [
+            100,
+            13
+          ],
+          [
+            110,
+            68
+          ]
+        ],
+        [
+          [
+            100,
+            14
+          ],
+          [
+            110,
+            69
+          ]
+        ]
+      ]
+    },
+    "inspector-review": {
+      "source": "artwork/motion-keys/inspector-review.png",
+      "sha256": "5aad3a80ff11ce50ef68355259bf34a73a965aacbee34e1ed2b01299c7414fa3",
+      "heads": [
+        [
+          [
+            100,
+            14
+          ],
+          [
+            109,
+            65
+          ]
+        ],
+        [
+          [
+            102,
+            13
+          ],
+          [
+            111,
+            65
+          ]
+        ],
+        [
+          [
+            102,
+            13
+          ],
+          [
+            111,
+            66
+          ]
+        ],
+        [
+          [
+            102,
+            15
+          ],
+          [
+            110,
+            64
+          ]
+        ],
+        [
+          [
+            99,
+            13
+          ],
+          [
+            108,
+            66
+          ]
+        ],
+        [
+          [
+            100,
+            14
+          ],
+          [
+            110,
+            66
+          ]
+        ],
+        [
+          [
+            102,
+            13
+          ],
+          [
+            112,
+            64
+          ]
+        ],
+        [
+          [
+            101,
+            15
+          ],
+          [
+            110,
+            66
+          ]
+        ]
+      ]
+    },
+    "fisher-hug": {
+      "source": "artwork/motion-keys/fisher-hug.png",
+      "sha256": "edc7ba4f429110af5ef31936e8916ae075ab215f1baa933f690de899041f803c",
+      "heads": [
+        [
+          [
+            86,
+            8
+          ],
+          [
+            97,
+            66
+          ]
+        ],
+        [
+          [
+            85,
+            9
+          ],
+          [
+            96,
+            67
+          ]
+        ],
+        [
+          [
+            86,
+            8
+          ],
+          [
+            96,
+            65
+          ]
+        ],
+        [
+          [
+            86,
+            8
+          ],
+          [
+            96,
+            61
+          ]
+        ],
+        [
+          [
+            82,
+            9
+          ],
+          [
+            93,
+            61
+          ]
+        ],
+        [
+          [
+            84,
+            9
+          ],
+          [
+            93,
+            64
+          ]
+        ],
+        [
+          [
+            84,
+            9
+          ],
+          [
+            96,
+            65
+          ]
+        ],
+        [
+          [
+            85,
+            9
+          ],
+          [
+            95,
+            66
+          ]
+        ]
+      ]
+    },
+    "fisher-nudge": {
+      "source": "artwork/motion-keys/fisher-nudge.png",
+      "sha256": "234b7848a188db357af417295050c4c47bfc1b714d5a9f98e615f4cea6238f8d",
+      "heads": [
+        [
+          [
+            86,
+            8
+          ],
+          [
+            96,
+            66
+          ]
+        ],
+        [
+          [
+            87,
+            13
+          ],
+          [
+            96,
+            76
+          ]
+        ],
+        [
+          [
+            88,
+            16
+          ],
+          [
+            100,
+            84
+          ]
+        ],
+        [
+          [
+            85,
+            23
+          ],
+          [
+            102,
+            94
+          ]
+        ],
+        [
+          [
+            79,
+            24
+          ],
+          [
+            98,
+            90
+          ]
+        ],
+        [
+          [
+            81,
+            22
+          ],
+          [
+            99,
+            89
+          ]
+        ],
+        [
+          [
+            80,
+            15
+          ],
+          [
+            97,
+            76
+          ]
+        ],
+        [
+          [
+            86,
+            10
+          ],
+          [
+            96,
+            68
+          ]
+        ]
+      ],
+      "anatomicalHeads": [
+        [
+          [
+            87,
+            9
+          ],
+          [
+            96,
+            66
+          ]
+        ],
+        [
+          [
+            88,
+            17
+          ],
+          [
+            96,
+            76
+          ]
+        ],
+        [
+          [
+            89,
+            24
+          ],
+          [
+            100,
+            84
+          ]
+        ],
+        [
+          [
+            87,
+            35
+          ],
+          [
+            102,
+            94
+          ]
+        ],
+        [
+          [
+            82,
+            33
+          ],
+          [
+            98,
+            90
+          ]
+        ],
+        [
+          [
+            84,
+            31
+          ],
+          [
+            99,
+            89
+          ]
+        ],
+        [
+          [
+            82,
+            21
+          ],
+          [
+            97,
+            76
+          ]
+        ],
+        [
+          [
+            87,
+            13
+          ],
+          [
+            96,
+            68
+          ]
+        ]
+      ]
+    },
+    "electric-sprint": {
+      "source": "artwork/motion-keys/electric-sprint.png",
+      "sha256": "4d3e56c9b6a23f30f404768aec10dedacd96bec54f0bac74ff2be4b031059f72",
+      "heads": [
+        [
+          [
+            109,
+            16
+          ],
+          [
+            112,
+            65
+          ]
+        ],
+        [
+          [
+            107,
+            32
+          ],
+          [
+            114,
+            82
+          ]
+        ],
+        [
+          [
+            108,
+            46
+          ],
+          [
+            115,
+            95
+          ]
+        ],
+        [
+          [
+            112,
+            26
+          ],
+          [
+            121,
+            76
+          ]
+        ],
+        [
+          [
+            113,
+            27
+          ],
+          [
+            122,
+            77
+          ]
+        ],
+        [
+          [
+            113,
+            19
+          ],
+          [
+            123,
+            67
+          ]
+        ],
+        [
+          [
+            112,
+            24
+          ],
+          [
+            121,
+            72
+          ]
+        ],
+        [
+          [
+            110,
+            21
+          ],
+          [
+            119,
+            69
+          ]
+        ]
+      ]
+    },
+    "electric-listen": {
+      "source": "artwork/motion-keys/electric-listen.png",
+      "sha256": "da71be59c1c58ed349244decb22dee028d568c947c4e0bf695bd58afe38f86d4",
+      "heads": [
+        [
+          [
+            109,
+            14
+          ],
+          [
+            114,
+            65
+          ]
+        ],
+        [
+          [
+            109,
+            18
+          ],
+          [
+            115,
+            64
+          ]
+        ],
+        [
+          [
+            110,
+            18
+          ],
+          [
+            117,
+            66
+          ]
+        ],
+        [
+          [
+            111,
+            18
+          ],
+          [
+            113,
+            62
+          ]
+        ],
+        [
+          [
+            109,
+            14
+          ],
+          [
+            106,
+            64
+          ]
+        ],
+        [
+          [
+            109,
+            14
+          ],
+          [
+            107,
+            63
+          ]
+        ],
+        [
+          [
+            107,
+            14
+          ],
+          [
+            112,
+            65
+          ]
+        ],
+        [
+          [
+            109,
+            14
+          ],
+          [
+            114,
+            65
+          ]
+        ]
+      ]
+    },
+    "fortune-beckon": {
+      "source": "artwork/motion-keys/fortune-beckon.png",
+      "sha256": "005c8b25f86c5636f209739db0309bc309febe53bf3a2057e84e9f10457f0f6e",
+      "heads": [
+        [
+          [
+            99,
+            11
+          ],
+          [
+            110,
+            65
+          ]
+        ],
+        [
+          [
+            97,
+            10
+          ],
+          [
+            107,
+            65
+          ]
+        ],
+        [
+          [
+            98,
+            10
+          ],
+          [
+            108,
+            62
+          ]
+        ],
+        [
+          [
+            97,
+            8
+          ],
+          [
+            110,
+            56
+          ]
+        ],
+        [
+          [
+            93,
+            9
+          ],
+          [
+            105,
+            56
+          ]
+        ],
+        [
+          [
+            96,
+            10
+          ],
+          [
+            106,
+            59
+          ]
+        ],
+        [
+          [
+            98,
+            11
+          ],
+          [
+            110,
+            63
+          ]
+        ],
+        [
+          [
+            100,
+            12
+          ],
+          [
+            112,
+            65
+          ]
+        ]
+      ]
+    },
+    "fortune-coin": {
+      "source": "artwork/motion-keys/fortune-coin.png",
+      "sha256": "d17d09ef49682f7f6556f4144a84722d96915603d74baa160ff074f42f94d36f",
+      "heads": [
+        [
+          [
+            100,
+            9
+          ],
+          [
+            109,
+            61
+          ]
+        ],
+        [
+          [
+            102,
+            16
+          ],
+          [
+            110,
+            65
+          ]
+        ],
+        [
+          [
+            104,
+            19
+          ],
+          [
+            111,
+            69
+          ]
+        ],
+        [
+          [
+            107,
+            21
+          ],
+          [
+            115,
+            69
+          ]
+        ],
+        [
+          [
+            102,
+            19
+          ],
+          [
+            109,
+            67
+          ]
+        ],
+        [
+          [
+            102,
+            17
+          ],
+          [
+            111,
+            67
+          ]
+        ],
+        [
+          [
+            100,
+            15
+          ],
+          [
+            110,
+            64
+          ]
+        ],
+        [
+          [
+            100,
+            15
+          ],
+          [
+            109,
+            65
+          ]
+        ]
+      ]
+    },
+    "cosmic-float": {
+      "source": "artwork/motion-keys/cosmic-float.png",
+      "sha256": "eb9743d4f3be16c7e7087b491009852117ce3184b386576e90cdb480b4cba2d6",
+      "heads": [
+        [
+          [
+            104,
+            16
+          ],
+          [
+            105,
+            69
+          ]
+        ],
+        [
+          [
+            103,
+            26
+          ],
+          [
+            104,
+            78
+          ]
+        ],
+        [
+          [
+            107,
+            34
+          ],
+          [
+            108,
+            87
+          ]
+        ],
+        [
+          [
+            104,
+            8
+          ],
+          [
+            105,
+            62
+          ]
+        ],
+        [
+          [
+            103,
+            20
+          ],
+          [
+            104,
+            66
+          ]
+        ],
+        [
+          [
+            104,
+            31
+          ],
+          [
+            105,
+            79
+          ]
+        ],
+        [
+          [
+            103,
+            23
+          ],
+          [
+            104,
+            72
+          ]
+        ],
+        [
+          [
+            103,
+            25
+          ],
+          [
+            104,
+            74
+          ]
+        ]
+      ]
+    },
+    "cosmic-inspect": {
+      "source": "artwork/motion-keys/cosmic-inspect.png",
+      "sha256": "ca1a6fce4ef08bb7d0c7d3d21818329eb8771d18b71058d15ae47cb67913b18f",
+      "heads": [
+        [
+          [
+            104,
+            8
+          ],
+          [
+            105,
+            61
+          ]
+        ],
+        [
+          [
+            103,
+            19
+          ],
+          [
+            104,
+            72
+          ]
+        ],
+        [
+          [
+            105,
+            19
+          ],
+          [
+            106,
+            73
+          ]
+        ],
+        [
+          [
+            105,
+            24
+          ],
+          [
+            106,
+            77
+          ]
+        ],
+        [
+          [
+            103,
+            23
+          ],
+          [
+            104,
+            76
+          ]
+        ],
+        [
+          [
+            104,
+            21
+          ],
+          [
+            105,
+            74
+          ]
+        ],
+        [
+          [
+            102,
+            7
+          ],
+          [
+            103,
+            58
+          ]
+        ],
+        [
+          [
+            103,
+            8
+          ],
+          [
+            104,
+            59
+          ]
+        ]
+      ]
+    },
+    "avatar_foldcat-yarn": {
+      "source": "artwork/motion-keys/avatar_foldcat-yarn.png",
+      "sha256": "664e9ed139975499ebed064d8226a570d832deb790229ffa8f26de612765ca0b",
+      "heads": [
+        [
+          [
+            93,
+            7
+          ],
+          [
+            101,
+            53
+          ]
+        ],
+        [
+          [
+            94,
+            8
+          ],
+          [
+            102,
+            54
+          ]
+        ],
+        [
+          [
+            98,
+            14
+          ],
+          [
+            106,
+            62
+          ]
+        ],
+        [
+          [
+            100,
+            19
+          ],
+          [
+            108,
+            66
+          ]
+        ],
+        [
+          [
+            93,
+            17
+          ],
+          [
+            102,
+            64
+          ]
+        ],
+        [
+          [
+            94,
+            15
+          ],
+          [
+            102,
+            64
+          ]
+        ],
+        [
+          [
+            97,
+            15
+          ],
+          [
+            107,
+            64
+          ]
+        ],
+        [
+          [
+            96,
+            12
+          ],
+          [
+            104,
+            61
+          ]
+        ]
+      ]
+    },
+    "avatar_foldcat-stretch": {
+      "source": "artwork/motion-keys/avatar_foldcat-stretch.png",
+      "sha256": "ba275bc55cf56121538ce1642169132887ca60e922c4b887a8dbdea1fa846da2",
+      "heads": [
+        [
+          [
+            94,
+            11
+          ],
+          [
+            102,
+            55
+          ]
+        ],
+        [
+          [
+            94,
+            19
+          ],
+          [
+            104,
+            63
+          ]
+        ],
+        [
+          [
+            95,
+            35
+          ],
+          [
+            105,
+            78
+          ]
+        ],
+        [
+          [
+            98,
+            58
+          ],
+          [
+            109,
+            99
+          ]
+        ],
+        [
+          [
+            95,
+            44
+          ],
+          [
+            106,
+            86
+          ]
+        ],
+        [
+          [
+            96,
+            22
+          ],
+          [
+            106,
+            65
+          ]
+        ],
+        [
+          [
+            95,
+            17
+          ],
+          [
+            103,
+            60
+          ]
+        ],
+        [
+          [
+            95,
+            13
+          ],
+          [
+            104,
+            56
+          ]
+        ]
+      ]
+    },
+    "foreman-paper": {
+      "source": "artwork/motion-keys/foreman-paper.png",
+      "sha256": "4391ceda1f2df622759b8979a5148975c7de989b89cbc8b45e7f26d18c8eee27",
+      "heads": [
+        [
+          [
+            110,
+            4
+          ],
+          [
+            114,
+            47
+          ]
+        ],
+        [
+          [
+            116,
+            20
+          ],
+          [
+            123,
+            64
+          ]
+        ],
+        [
+          [
+            117,
+            47
+          ],
+          [
+            123,
+            99
+          ]
+        ],
+        [
+          [
+            118,
+            40
+          ],
+          [
+            126,
+            88
+          ]
+        ],
+        [
+          [
+            116,
+            41
+          ],
+          [
+            124,
+            86
+          ]
+        ],
+        [
+          [
+            109,
+            5
+          ],
+          [
+            116,
+            49
+          ]
+        ]
+      ]
+    },
+    "foreman-roll": {
+      "source": "artwork/motion-keys/foreman-roll.png",
+      "sha256": "8671ddb3ed0ad6e5dcba2c0b8b7652059519435bbf21a8b8a5471c764b9046dc",
+      "heads": [
+        [
+          [
+            106,
+            26
+          ],
+          [
+            113,
+            73
+          ]
+        ],
+        [
+          [
+            106,
+            26
+          ],
+          [
+            113,
+            73
+          ]
+        ],
+        [
+          [
+            107,
+            25
+          ],
+          [
+            114,
+            72
+          ]
+        ],
+        [
+          [
+            109,
+            25
+          ],
+          [
+            116,
+            72
+          ]
+        ],
+        [
+          [
+            108,
+            26
+          ],
+          [
+            115,
+            73
+          ]
+        ],
+        [
+          [
+            107,
+            33
+          ],
+          [
+            116,
+            82
+          ]
+        ]
+      ]
+    },
+    "foreman-patrol": {
+      "source": "artwork/motion-keys/foreman-patrol.png",
+      "sha256": "90f15e3d7576882462061f9744df078b9314120964d2f4a24ffe6d013c77fe77",
+      "heads": [
+        [
+          [
+            126,
+            8
+          ],
+          [
+            131,
+            52
+          ]
+        ],
+        [
+          [
+            126,
+            9
+          ],
+          [
+            131,
+            52
+          ]
+        ],
+        [
+          [
+            126,
+            9
+          ],
+          [
+            131,
+            53
+          ]
+        ],
+        [
+          [
+            126,
+            10
+          ],
+          [
+            131,
+            54
+          ]
+        ],
+        [
+          [
+            127,
+            10
+          ],
+          [
+            131,
+            55
+          ]
+        ],
+        [
+          [
+            126,
+            11
+          ],
+          [
+            131,
+            54
+          ]
+        ]
+      ],
+      "anatomicalHeads": [
+        [
+          [
+            126,
+            9
+          ],
+          [
+            131,
+            52
+          ]
+        ],
+        [
+          [
+            126,
+            10
+          ],
+          [
+            131,
+            52
+          ]
+        ],
+        [
+          [
+            126,
+            10
+          ],
+          [
+            131,
+            53
+          ]
+        ],
+        [
+          [
+            126,
+            11
+          ],
+          [
+            131,
+            54
+          ]
+        ],
+        [
+          [
+            127,
+            11
+          ],
+          [
+            131,
+            55
+          ]
+        ],
+        [
+          [
+            126,
+            12
+          ],
+          [
+            131,
+            54
+          ]
+        ]
+      ]
+    },
+    "foreman-jump": {
+      "source": "artwork/motion-keys/foreman-jump.png",
+      "sha256": "b0fb4357e4a5cf786f28ea8afd5c158ad22bf3d8d746b663fe0f9ae276bf54bc",
+      "heads": [
+        [
+          [
+            124,
+            5
+          ],
+          [
+            128,
+            53
+          ]
+        ],
+        [
+          [
+            124,
+            23
+          ],
+          [
+            130,
+            67
+          ]
+        ],
+        [
+          [
+            124,
+            11
+          ],
+          [
+            131,
+            58
+          ]
+        ],
+        [
+          [
+            125,
+            5
+          ],
+          [
+            130,
+            52
+          ]
+        ],
+        [
+          [
+            125,
+            27
+          ],
+          [
+            131,
+            73
+          ]
+        ],
+        [
+          [
+            124,
+            23
+          ],
+          [
+            130,
+            68
+          ]
+        ]
+      ]
+    }
+  },
+  "supplemental": {
+    "avatar_thumbsup": {
+      "source": "artwork/story-keys/avatar_thumbsup.png",
+      "sha256": "01bac3b4d27fab442dc28c94712bfda2be4d2917f27077051cc110ac8b6ac0a8",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "stamp",
+          "head": [
+            [
+              362.61053,
+              18.98947
+            ],
+            [
+              424.97895,
+              181.14737
+            ]
+          ],
+          "anchor": [
+            385.06316,
+            487.0
+          ],
+          "destination": [
+            110,
+            187
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "stamp",
+          "head": [
+            [
+              1081.56952,
+              10.53476
+            ],
+            [
+              1119.59091,
+              165.15508
+            ]
+          ],
+          "anchor": [
+            1079.03476,
+            481.0
+          ],
+          "destination": [
+            120,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "trophy",
+          "head": [
+            [
+              354.54324,
+              523.32973
+            ],
+            [
+              402.51081,
+              667.23243
+            ]
+          ],
+          "anchor": [
+            415.83514,
+            1010.0
+          ],
+          "destination": [
+            126,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "trophy",
+          "head": [
+            [
+              1059.56452,
+              527.91935
+            ],
+            [
+              1104.44086,
+              675.74731
+            ]
+          ],
+          "anchor": [
+            1120.27957,
+            1010.0
+          ],
+          "destination": [
+            127,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "avatar_sunny": {
+      "source": "artwork/story-keys/avatar_sunny.png",
+      "sha256": "94eade8ee81864ff94867c721c44f97a6f545cafd037111f94fd9d0f51e2dae2",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "podium",
+          "head": [
+            [
+              512.13218,
+              14.12644
+            ],
+            [
+              523.75287,
+              155.51149
+            ]
+          ],
+          "anchor": [
+            514.06897,
+            294.95977011494256
+          ],
+          "destination": [
+            150,
+            162
+          ],
+          "anchorKind": "contact",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "sourceRepairs": [
+            {
+              "kind": "podiumWithHandProtection",
+              "polygon": [
+                [
+                  434.6609195402299,
+                  281.4022988505747
+                ],
+                [
+                  620.5919540229885,
+                  281.4022988505747
+                ],
+                [
+                  620.5919540229885,
+                  337.5689655172414
+                ],
+                [
+                  434.6609195402299,
+                  337.5689655172414
+                ]
+              ],
+              "handPolygon": [
+                [
+                  467.58620689655174,
+                  273.65517241379314
+                ],
+                [
+                  564.4252873563219,
+                  273.65517241379314
+                ],
+                [
+                  564.4252873563219,
+                  302.7068965517241
+                ],
+                [
+                  467.58620689655174,
+                  302.7068965517241
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "clip": "podium",
+          "head": [
+            [
+              1272.23006,
+              8.96319
+            ],
+            [
+              1288.32822,
+              141.77301
+            ]
+          ],
+          "anchor": [
+            1328.57362,
+            171.95706
+          ],
+          "destination": [
+            115,
+            100
+          ],
+          "anchorKind": "airborne",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope"
+        },
+        {
+          "index": 2,
+          "clip": "pompom",
+          "head": [
+            [
+              518.56906,
+              394.71271
+            ],
+            [
+              545.50276,
+              539.74033
+            ]
+          ],
+          "anchor": [
+            531.0,
+            776.0
+          ],
+          "destination": [
+            126,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "pompom",
+          "head": [
+            [
+              1443.83636,
+              412.80606
+            ],
+            [
+              1476.74545,
+              559.8
+            ]
+          ],
+          "anchor": [
+            1465.77576,
+            776.0
+          ],
+          "destination": [
+            126,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "avatar_aloha": {
+      "source": "artwork/story-keys/avatar_aloha.png",
+      "sha256": "f513f2ccf8ab6dd064319be31e77477da48e3fd708658fb75d83c603c64f99ec",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "chair",
+          "head": [
+            [
+              682.61475,
+              15.0
+            ],
+            [
+              706.54918,
+              146.63934
+            ]
+          ],
+          "anchor": [
+            740.45628,
+            379.0
+          ],
+          "destination": [
+            144,
+            187
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "sourceRepairs": [
+            {
+              "kind": "neutralShadow",
+              "polygon": [
+                [
+                  810.2650273224044,
+                  304.20765027322403
+                ],
+                [
+                  858.1338797814208,
+                  304.20765027322403
+                ],
+                [
+                  858.1338797814208,
+                  350.08196721311475
+                ],
+                [
+                  810.2650273224044,
+                  350.08196721311475
+                ]
+              ]
+            }
+          ],
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "chair",
+          "head": [
+            [
+              1253.09574,
+              6.0
+            ],
+            [
+              1278.8883,
+              127.0266
+            ]
+          ],
+          "anchor": [
+            1265.0,
+            378.0
+          ],
+          "destination": [
+            132,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "flamingo",
+          "head": [
+            [
+              688.24211,
+              401.09474
+            ],
+            [
+              716.90526,
+              521.88947
+            ]
+          ],
+          "anchor": [
+            731.23684,
+            785.0
+          ],
+          "destination": [
+            131,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "flamingo",
+          "head": [
+            [
+              1253.02632,
+              403.14211
+            ],
+            [
+              1285.78421,
+              528.03158
+            ]
+          ],
+          "anchor": [
+            1281.68947,
+            785.0
+          ],
+          "destination": [
+            130,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "avatar_bear": {
+      "source": "artwork/story-keys/avatar_bear.png",
+      "sha256": "b9056cfd28d80130dcbc75ca162340f8e4ebe0076c5d6b9fc9728423d2b07b1b",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "net",
+          "head": [
+            [
+              314.22872340425533,
+              52.31382978723404
+            ],
+            [
+              353.0265957446809,
+              298.9574468085106
+            ]
+          ],
+          "anchor": [
+            308.686170212766,
+            564.0
+          ],
+          "destination": [
+            108,
+            185
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "net",
+          "head": [
+            [
+              977.5160427807486,
+              60.433155080213915
+            ],
+            [
+              1004.6818181818182,
+              304.9251336898396
+            ]
+          ],
+          "anchor": [
+            939.4839572192514,
+            562.0
+          ],
+          "destination": [
+            109,
+            185
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "returnkey",
+          "head": [
+            [
+              289.9719101123595,
+              634.3370786516854
+            ],
+            [
+              370.0280898876404,
+              893.185393258427
+            ]
+          ],
+          "anchor": [
+            335.3370786516854,
+            909.1966292134832
+          ],
+          "destination": [
+            118,
+            91
+          ],
+          "anchorKind": "airborne",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope"
+        },
+        {
+          "index": 3,
+          "clip": "returnkey",
+          "head": [
+            [
+              930.6948051948052,
+              661.525974025974
+            ],
+            [
+              976.9675324675325,
+              919.3311688311687
+            ]
+          ],
+          "anchor": [
+            937.3051948051948,
+            1153.0
+          ],
+          "destination": [
+            85,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "avatar_polo": {
+      "source": "artwork/story-keys/avatar_polo.png",
+      "sha256": "f8854057b7bacb507a78c92c4d0fc1e765074be93b94f3f72d15ec9a57101611",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "slalom",
+          "head": [
+            [
+              314.31052631578945,
+              136.13684210526316
+            ],
+            [
+              363.34210526315786,
+              274.57894736842104
+            ]
+          ],
+          "anchor": [
+            328.7315789473684,
+            561.0
+          ],
+          "destination": [
+            119,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "landmarkNote": "Natural crown inferred under cone; cone tip excluded.",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props",
+          "sourceAuthoring": "Redrawn without any floor cones; full fingers/shoes retained. Only K4 cone remains on head."
+        },
+        {
+          "index": 1,
+          "clip": "slalom",
+          "head": [
+            [
+              923.3461538461538,
+              114.46153846153847
+            ],
+            [
+              965.1923076923076,
+              289.2307692307692
+            ]
+          ],
+          "anchor": [
+            911.0384615384615,
+            559.0
+          ],
+          "destination": [
+            83,
+            188
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props",
+          "sourceAuthoring": "Redrawn without any floor cones; full fingers/shoes retained. Only K4 cone remains on head."
+        },
+        {
+          "index": 2,
+          "clip": "paddle",
+          "head": [
+            [
+              299.43617021276594,
+              628.0212765957447
+            ],
+            [
+              353.6276595744681,
+              808.6595744680851
+            ]
+          ],
+          "anchor": [
+            314.48936170212767,
+            1187.0
+          ],
+          "destination": [
+            123,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props",
+          "sourceAuthoring": "Redrawn without any floor cones; full fingers/shoes retained. Only K4 cone remains on head."
+        },
+        {
+          "index": 3,
+          "clip": "paddle",
+          "head": [
+            [
+              933.4893617021277,
+              627.0053191489362
+            ],
+            [
+              981.5744680851064,
+              804.3191489361702
+            ]
+          ],
+          "anchor": [
+            936.4946808510638,
+            1188.0
+          ],
+          "destination": [
+            124,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props",
+          "sourceAuthoring": "Redrawn without any floor cones; full fingers/shoes retained. Only K4 cone remains on head."
+        }
+      ]
+    },
+    "avatar_knitboy": {
+      "source": "artwork/story-keys/avatar_knitboy.png",
+      "sha256": "5d62caab8b35abef6eb0759196064cc506bf9d82a84b0ccb8bdf638e05b0c9e0",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "scarf",
+          "head": [
+            [
+              538.04211,
+              65.09474
+            ],
+            [
+              525.94737,
+              282.8
+            ]
+          ],
+          "anchor": [
+            493.69474,
+            818.0
+          ],
+          "destination": [
+            140,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "scarf",
+          "head": [
+            [
+              1219.32822,
+              132.6319
+            ],
+            [
+              1211.08282,
+              404.73006
+            ]
+          ],
+          "anchor": [
+            1367.7454,
+            816.0
+          ],
+          "destination": [
+            140,
+            190
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "inspector": {
+      "source": "artwork/story-keys/inspector.png",
+      "sha256": "af5e5451efbd2c5f64772efdddef6d40d34e59024e17875eadd1ee11c5c7f65c",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "glasses",
+          "head": [
+            [
+              344.52655,
+              90.79646
+            ],
+            [
+              361.03097,
+              278.9469
+            ]
+          ],
+          "anchor": [
+            275.20796,
+            476.0
+          ],
+          "destination": [
+            87,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "glasses",
+          "head": [
+            [
+              860.23913,
+              52.22609
+            ],
+            [
+              885.37826,
+              253.33913
+            ]
+          ],
+          "anchor": [
+            784.82174,
+            475.0
+          ],
+          "destination": [
+            87,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "glasses",
+          "head": [
+            [
+              1360.01282,
+              46.23077
+            ],
+            [
+              1388.73077,
+              247.25641
+            ]
+          ],
+          "anchor": [
+            1288.21795,
+            476.0
+          ],
+          "destination": [
+            87,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "review",
+          "head": [
+            [
+              345.87615,
+              605.36697
+            ],
+            [
+              376.1789,
+              783.81651
+            ]
+          ],
+          "anchor": [
+            271.80275,
+            968.0
+          ],
+          "destination": [
+            87,
+            111
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 4,
+          "clip": "review",
+          "head": [
+            [
+              867.07407,
+              606.0
+            ],
+            [
+              893.44444,
+              790.59259
+            ]
+          ],
+          "anchor": [
+            820.92593,
+            958.7037037037037
+          ],
+          "destination": [
+            103,
+            112
+          ],
+          "anchorKind": "contact",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope"
+        },
+        {
+          "index": 5,
+          "clip": "review",
+          "head": [
+            [
+              1375.72018,
+              565.69725
+            ],
+            [
+              1405.29817,
+              754.25688
+            ]
+          ],
+          "anchor": [
+            1272.19725,
+            964.0
+          ],
+          "destination": [
+            87,
+            112
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "fisher": {
+      "source": "artwork/story-keys/fisher.png",
+      "sha256": "8c079c4963f148786bcf8d7097f04cefed5772ded466078a1ec213a3623914ae",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "hug",
+          "head": [
+            [
+              373.75,
+              68.25
+            ],
+            [
+              407.0,
+              348.5
+            ]
+          ],
+          "anchor": [
+            350.0,
+            622.0
+          ],
+          "destination": [
+            83,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "hug",
+          "head": [
+            [
+              944.33898,
+              56.83898
+            ],
+            [
+              997.5678,
+              337.5
+            ]
+          ],
+          "anchor": [
+            934.66102,
+            622.0
+          ],
+          "destination": [
+            83,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "nudge",
+          "head": [
+            [
+              332.48305,
+              687.48305
+            ],
+            [
+              378.81356,
+              935.98305
+            ]
+          ],
+          "anchor": [
+            307.21186,
+            1154.0
+          ],
+          "destination": [
+            83,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "landmarkNote": "Slipped hood: ear midpoint/chin; references use matching alternate anatomy.",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "nudge",
+          "head": [
+            [
+              1006.30556,
+              702.38889
+            ],
+            [
+              1057.33333,
+              980.72222
+            ]
+          ],
+          "anchor": [
+            950.63889,
+            1156.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "electric": {
+      "source": "artwork/story-keys/electric.png",
+      "sha256": "2cee2a8df7148d2bf9695e282a08a751895b7b6d954cf5bff24da183f20f655e",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "sprint",
+          "head": [
+            [
+              512.41584,
+              105.37624
+            ],
+            [
+              549.75248,
+              292.05941
+            ]
+          ],
+          "anchor": [
+            429.44554,
+            457.0
+          ],
+          "destination": [
+            84,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "sprint",
+          "head": [
+            [
+              1228.25,
+              45.6875
+            ],
+            [
+              1255.9375,
+              227.63393
+            ]
+          ],
+          "anchor": [
+            1125.41071,
+            460.0
+          ],
+          "destination": [
+            84,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "listen",
+          "head": [
+            [
+              533.85714,
+              575.07143
+            ],
+            [
+              560.0,
+              749.35714
+            ]
+          ],
+          "anchor": [
+            416.21429,
+            988.0
+          ],
+          "destination": [
+            84,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "listen",
+          "head": [
+            [
+              1231.11607,
+              489.0
+            ],
+            [
+              1271.21429,
+              711.76786
+            ]
+          ],
+          "anchor": [
+            1101.91071,
+            987.0
+          ],
+          "destination": [
+            84,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "fortune": {
+      "source": "artwork/story-keys/fortune.png",
+      "sha256": "8c3cdb83f17577403d270a29c82e3efe37a1d43a6482ef681ed47993516b67aa",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "beckon",
+          "head": [
+            [
+              462.90351,
+              42.17544
+            ],
+            [
+              499.69298,
+              254.73684
+            ]
+          ],
+          "anchor": [
+            389.32456,
+            499.0
+          ],
+          "destination": [
+            82,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "beckon",
+          "head": [
+            [
+              1185.26316,
+              39.07895
+            ],
+            [
+              1226.05263,
+              243.02632
+            ]
+          ],
+          "anchor": [
+            1111.84211,
+            499.0
+          ],
+          "destination": [
+            82,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "coin",
+          "head": [
+            [
+              491.60204,
+              600.96939
+            ],
+            [
+              536.19388,
+              846.22449
+            ]
+          ],
+          "anchor": [
+            393.5,
+            979.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "coin",
+          "head": [
+            [
+              1211.05102,
+              595.77551
+            ],
+            [
+              1267.95918,
+              849.67347
+            ]
+          ],
+          "anchor": [
+            1123.5,
+            980.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "cosmic": {
+      "source": "artwork/story-keys/cosmic.png",
+      "sha256": "427868b696e2acb2806ac072eb66dd7702ba0c4679784caa1a4427034d64635c",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "float",
+          "head": [
+            [
+              186.5045,
+              34.63063
+            ],
+            [
+              186.5045,
+              196.36036
+            ]
+          ],
+          "anchor": [
+            237.04505,
+            263.74775
+          ],
+          "destination": [
+            83,
+            80
+          ],
+          "anchorKind": "airborne",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope"
+        },
+        {
+          "index": 1,
+          "clip": "float",
+          "head": [
+            [
+              808.88739,
+              51.9009
+            ],
+            [
+              811.98649,
+              206.85586
+            ]
+          ],
+          "anchor": [
+            765.5,
+            262.63964
+          ],
+          "destination": [
+            85,
+            84
+          ],
+          "anchorKind": "airborne",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope"
+        },
+        {
+          "index": 2,
+          "clip": "float",
+          "head": [
+            [
+              1348.42308,
+              67.15385
+            ],
+            [
+              1354.98718,
+              244.38462
+            ]
+          ],
+          "anchor": [
+            1279.5,
+            460.0
+          ],
+          "destination": [
+            85,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "inspect",
+          "head": [
+            [
+              318.23913,
+              574.86087
+            ],
+            [
+              324.37826,
+              746.75652
+            ]
+          ],
+          "anchor": [
+            241.5,
+            933.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 4,
+          "clip": "inspect",
+          "head": [
+            [
+              821.0,
+              590.0
+            ],
+            [
+              827.0,
+              767.0
+            ]
+          ],
+          "anchor": [
+            752.0,
+            940.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 5,
+          "clip": "inspect",
+          "head": [
+            [
+              1336.17826,
+              576.75652
+            ],
+            [
+              1345.54348,
+              757.81739
+            ]
+          ],
+          "anchor": [
+            1267.5,
+            941.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "avatar_foldcat": {
+      "source": "artwork/story-keys/avatar_foldcat.png",
+      "sha256": "122db21249a62e4018da71e26d251fc2ffcd6650fd9a83acc0f9a21f3f6897a2",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "yarn",
+          "head": [
+            [
+              339.83898305084745,
+              50.322033898305094
+            ],
+            [
+              398.47457627118644,
+              295.52542372881356
+            ]
+          ],
+          "anchor": [
+            350.5,
+            656.0
+          ],
+          "destination": [
+            86,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "yarn",
+          "head": [
+            [
+              938.5169491525423,
+              44.0169491525424
+            ],
+            [
+              997.2457627118645,
+              294.94915254237293
+            ]
+          ],
+          "anchor": [
+            922.5,
+            657.0
+          ],
+          "destination": [
+            86,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 2,
+          "clip": "stretch",
+          "head": [
+            [
+              405.8125,
+              832.3125
+            ],
+            [
+              446.4375,
+              1039.5
+            ]
+          ],
+          "anchor": [
+            353.0,
+            1136.0
+          ],
+          "destination": [
+            88,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "stretch",
+          "head": [
+            [
+              1020.8181818181818,
+              712.9090909090909
+            ],
+            [
+              1078.7272727272727,
+              940.0909090909091
+            ]
+          ],
+          "anchor": [
+            954.0,
+            1144.0
+          ],
+          "destination": [
+            88,
+            121
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    },
+    "foreman": {
+      "source": "artwork/story-keys/foreman.png",
+      "sha256": "36110f5e459b568d9fb8fbec14e67ee8bfd5210ead9fcbcae2b53a3868b5bd03",
+      "poses": [
+        {
+          "index": 0,
+          "clip": "paper",
+          "head": [
+            [
+              195.35593220338984,
+              56.76271186440677
+            ],
+            [
+              274.49152542372883,
+              204.71186440677965
+            ]
+          ],
+          "anchor": [
+            229.76271186440678,
+            448.0
+          ],
+          "destination": [
+            81,
+            111
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 1,
+          "clip": "paper",
+          "head": [
+            [
+              880.1923076923076,
+              135.3076923076923
+            ],
+            [
+              903.3461538461538,
+              297.38461538461536
+            ]
+          ],
+          "anchor": [
+            767.7307692307693,
+            431.0
+          ],
+          "destination": [
+            100,
+            113
+          ],
+          "anchorKind": "contact",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "sourceRepairs": [
+            {
+              "kind": "paperWithPawProtection",
+              "polygon": [
+                [
+                  718.1153846153846,
+                  390.0
+                ],
+                [
+                  989.3461538461538,
+                  390.0
+                ],
+                [
+                  989.3461538461538,
+                  485.9230769230769
+                ],
+                [
+                  718.1153846153846,
+                  485.9230769230769
+                ]
+              ],
+              "pawPolygon": [
+                [
+                  774.3461538461538,
+                  366.8461538461538
+                ],
+                [
+                  873.5769230769231,
+                  366.8461538461538
+                ],
+                [
+                  896.7307692307693,
+                  426.38461538461536
+                ],
+                [
+                  863.6538461538462,
+                  442.9230769230769
+                ],
+                [
+                  807.4230769230769,
+                  426.38461538461536
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "clip": "paper",
+          "head": [
+            [
+              1342.203539823009,
+              96.97345132743365
+            ],
+            [
+              1364.566371681416,
+              234.34513274336285
+            ]
+          ],
+          "anchor": [
+            1236.7787610619469,
+            441.0
+          ],
+          "destination": [
+            76,
+            111
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 3,
+          "clip": "patrol",
+          "head": [
+            [
+              350.7830188679245,
+              612.1792452830189
+            ],
+            [
+              386.377358490566,
+              780.4433962264151
+            ]
+          ],
+          "anchor": [
+            250.47169811320754,
+            938.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props",
+          "landmarkNote": "Slipped helmet: anatomical ear midpoint/chin; references use matching alternate anatomy."
+        },
+        {
+          "index": 4,
+          "clip": "patrol",
+          "head": [
+            [
+              833.6896551724137,
+              571.3793103448276
+            ],
+            [
+              867.655172413793,
+              697.051724137931
+            ]
+          ],
+          "anchor": [
+            731.7931034482758,
+            944.0
+          ],
+          "destination": [
+            83,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "landmarkNote": "Slipped helmet: anatomical ear midpoint/chin; references use matching alternate anatomy.",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        },
+        {
+          "index": 5,
+          "clip": "patrol",
+          "head": [
+            [
+              1372.5943396226417,
+              571.1132075471697
+            ],
+            [
+              1404.6037735849056,
+              713.3773584905659
+            ]
+          ],
+          "anchor": [
+            1248.1132075471698,
+            940.0
+          ],
+          "destination": [
+            84,
+            122
+          ],
+          "anchorKind": "support",
+          "framingException": "compact full-pose framing only if nominal head scale exceeds canvas; preserve original head envelope",
+          "anchorMeasurement": "lowest alpha>32 support outline in authored foot region, excluded held floor props"
+        }
+      ]
+    }
+  },
+  "references": {
+    "avatar_thumbsup-stamp": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_thumbsup-trophy": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_sunny-podium": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_sunny-pompom": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_aloha-chair": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_aloha-flamingo": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_bear-net": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_bear-returnkey": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_polo-slalom": [
+      0,
+      1,
+      3
+    ],
+    "avatar_polo-paddle": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "avatar_knitboy-scarf": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "inspector-glasses": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "inspector-review": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "fisher-hug": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "fisher-nudge": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "electric-sprint": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "electric-listen": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "fortune-beckon": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "fortune-coin": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "cosmic-float": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "cosmic-inspect": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "avatar_foldcat-yarn": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "avatar_foldcat-stretch": [
+      0,
+      1,
+      6,
+      7
+    ],
+    "foreman-paper": [
+      0,
+      5
+    ],
+    "foreman-patrol": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  }
+}

@@ -9,15 +9,15 @@ mkdir -p build
 stage=$(mktemp -d "$PWD/build/.bundle-stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 binary="build/codex-task-complete-popup"
-clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations "-DAPP_FALLBACK_VERSION=\"$version\"" -lsqlite3 -framework AppKit -framework QuartzCore -framework CoreImage -framework CoreVideo -weak_framework Vision -framework ApplicationServices -framework Carbon $NATIVE_SOURCES -o "$binary"
+clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations "-DAPP_FALLBACK_VERSION=\"$version\"" -lsqlite3 -framework AppKit -framework QuartzCore -framework CoreImage -framework ImageIO -framework CoreVideo -weak_framework Vision -framework ApplicationServices -framework Carbon $NATIVE_SOURCES -o "$binary"
 bundle="$stage/工头喵.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/avatars" build/avatars
 cp Sources/Info.plist "$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" -c "Add :CFBundleVersion string $version" "$bundle/Contents/Info.plist"
 cp assets/foreman-app-icon.icns "$bundle/Contents/Resources/Foreman.icns"
 if [[ -d assets/avatars ]]; then
-    cp assets/avatars/*.png "$bundle/Contents/Resources/avatars/"
-    cp assets/avatars/*.png build/avatars/
+    cp $AVATAR_RESOURCES "$bundle/Contents/Resources/avatars/"
+    cp $AVATAR_RESOURCES build/avatars/
 fi
 cp "$binary" "$bundle/Contents/MacOS/"
 cp $RUNTIME_RESOURCES "$bundle/Contents/Resources/"

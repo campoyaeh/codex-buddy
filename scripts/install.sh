@@ -74,7 +74,9 @@ done
 mkdir -p "$HOME/.codex/bin/opencode-plugin" "$HOME/.codex/bin/avatars"
 cp build/opencode-plugin/index.js build/opencode-plugin/package.json "$HOME/.codex/bin/opencode-plugin/"
 if [[ -d build/avatars ]]; then
-    cp build/avatars/*.png "$HOME/.codex/bin/avatars/"
+    for artwork in $AVATAR_RESOURCES; do
+        cp "build/avatars/${artwork:t}" "$HOME/.codex/bin/avatars/"
+    done
 fi
 if [[ -d Sources ]]; then
     for source_file in $NATIVE_SOURCES $NATIVE_HEADERS; do
