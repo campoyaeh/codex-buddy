@@ -1,5 +1,8 @@
 #import "InputMirrorInternal.h"
 #import "InputMirrorHistoryStore.h"
+#include <unistd.h>
+#include <errno.h>
+#include <stdio.h>
 const NSTimeInterval InputMirrorHistoryRetentionSeconds=7.0*86400.0;
 const NSUInteger kMirrorHistoryMaxEntries=200;
 NSString *IMCompactHistoryNoWhitespace(NSString *raw) {
@@ -40,8 +43,8 @@ static BOOL IMShouldAbsorbOlderUnsentDraft(InputMirrorHistoryEntry *newer, Input
     if (!IMHistoryEntriesSameSource(newer, olderDraft)) return NO;
     if (fabs(newer.updatedAt - olderDraft.updatedAt) > 12.0 * 3600.0) return NO;
 
-    NSString *normNew = IMCompactHistoryNoWhitespace(newer.text);
-    NSString *normOld = IMCompactHistoryNoWhitespace(olderDraft.text);
+    NSString *normNew = [newer compactHistoryText];
+    NSString *normOld = [olderDraft compactHistoryText];
     if (!normNew.length || !normOld.length) return NO;
     if ([normNew isEqualToString:normOld]) return YES;
     if (!newer.wasSent && normOld.length >= 8 && IMContainsOnlyRepeatedCopies(normNew, normOld)) return NO;
@@ -80,8 +83,78 @@ static BOOL IMShouldAbsorbOlderUnsentDraft(InputMirrorHistoryEntry *newer, Input
 }
 
 
+// The main thread freezes values; this queue never sees model objects or AppKit views.
+static id IMFreezeJSON(id value) {
+    if([value isKindOfClass:NSDictionary.class]){NSMutableDictionary *result=NSMutableDictionary.new;for(NSString *key in value)result[[key copy]]=IMFreezeJSON(value[key]);return [result copy];}
+    if([value isKindOfClass:NSArray.class]){NSMutableArray *result=NSMutableArray.new;for(id item in value)[result addObject:IMFreezeJSON(item)];return [result copy];}
+    return [value conformsToProtocol:@protocol(NSCopying)] ? [value copy] : NSNull.null;
+}
+// Keep the existing 0600 temporary-file contract, including before the rename.
+static BOOL IMWritePrivateSnapshot(NSData *data,NSString *path,NSError **error) {
+    char *temporary=strdup([[path stringByAppendingString:@".XXXXXX"] fileSystemRepresentation]);
+    int descriptor=mkstemp(temporary);int failure=descriptor<0 ? errno : 0;
+    if(!failure && fchmod(descriptor,0600)!=0)failure=errno;
+    const unsigned char *bytes=data.bytes;NSUInteger remaining=data.length;
+    while(!failure && remaining){
+        ssize_t count=write(descriptor,bytes,remaining);
+        if(count<0 && errno==EINTR)continue;
+        if(count<=0){failure=count<0 ? errno : EIO;break;}
+        bytes+=count;remaining-=(NSUInteger)count;
+    }
+    if(!failure && fsync(descriptor)!=0)failure=errno;
+    if(descriptor>=0 && close(descriptor)!=0 && !failure)failure=errno;
+    if(!failure && rename(temporary,path.fileSystemRepresentation)!=0)failure=errno;
+    if(failure){unlink(temporary);if(error)*error=[NSError errorWithDomain:NSPOSIXErrorDomain code:failure userInfo:nil];}
+    free(temporary);return failure==0;
+}
+@interface IMHistorySnapshotWriter : NSObject
+@property(strong) dispatch_queue_t queue;
+@property(strong) NSMutableDictionary *latest;
+@property(strong) NSMutableDictionary *errors;
+@property uint64_t generation;
+- (BOOL)writeSnapshot:(NSDictionary *)snapshot path:(NSString *)path;
+- (void)enqueue:(NSDictionary *)snapshot path:(NSString *)path completion:(void (^)(NSError *))completion;
+- (NSError *)flushForPath:(NSString *)path;
+@end
+@implementation IMHistorySnapshotWriter
+- (instancetype)init {if((self=[super init])){_queue=dispatch_queue_create("com.campoyaeh.input-mirror-storage",dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_UTILITY,0));_latest=NSMutableDictionary.new;_errors=NSMutableDictionary.new;}return self;}
+- (NSError *)write:(NSDictionary *)snapshot path:(NSString *)path generation:(uint64_t)generation {
+    @synchronized(self){if([self.latest[path] unsignedLongLongValue]!=generation)return nil;}
+    NSError *error=nil;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:snapshot options:NSJSONWritingPrettyPrinted error:&error];
+    @synchronized(self){if([self.latest[path] unsignedLongLongValue]!=generation)return nil;}
+    BOOL ok=data && [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:&error];
+    if(ok)ok=IMWritePrivateSnapshot(data,path,&error);
+    @synchronized(self){self.errors[path]=error ?: NSNull.null;}
+    return error;
+}
+- (uint64_t)nextForPath:(NSString *)path { @synchronized(self){uint64_t generation=++self.generation;self.latest[path]=@(generation);return generation;} }
+- (BOOL)writeSnapshot:(NSDictionary *)snapshot path:(NSString *)path {
+    if(!path.length)return NO;
+    NSDictionary *frozen=IMFreezeJSON(snapshot);uint64_t generation=[self nextForPath:path];__block NSError *error;
+    dispatch_sync(self.queue,^{error=[self write:frozen path:path generation:generation];});return error==nil;
+}
+- (void)enqueue:(NSDictionary *)snapshot path:(NSString *)path completion:(void (^)(NSError *))completion {
+    if(!path.length)return;
+    NSDictionary *frozen=IMFreezeJSON(snapshot);uint64_t generation=[self nextForPath:path];
+    dispatch_async(self.queue,^{
+        NSError *error=[self write:frozen path:path generation:generation];
+        if(completion)dispatch_async(dispatch_get_main_queue(),^{
+            @synchronized(self){if([self.latest[path] unsignedLongLongValue]!=generation)return;}
+            completion(error);
+        });
+    });
+}
+- (NSError *)flushForPath:(NSString *)path {
+    dispatch_sync(self.queue,^{});id error;@synchronized(self){error=self.errors[path];}
+    return [error isKindOfClass:NSError.class] ? error : nil;
+}
+@end
+@interface InputMirrorHistoryStore ()
+@property(strong) IMHistorySnapshotWriter *writer;
+@end
 @implementation InputMirrorHistoryStore
-- (instancetype)initWithPath:(NSString *)path { if ((self=[super init])) { _path=[path copy]; _entries=NSMutableArray.new; } return self; }
+- (instancetype)initWithPath:(NSString *)path { if ((self=[super init])) { _path=[path copy]; _entries=NSMutableArray.new; _writer=IMHistorySnapshotWriter.new; } return self; }
 - (BOOL)deduplicateHistoryEntriesInPlace {
     if (self.entries.count <= 1) return NO;
     BOOL changed = NO;
@@ -91,7 +164,7 @@ static BOOL IMShouldAbsorbOlderUnsentDraft(InputMirrorHistoryEntry *newer, Input
         NSUInteger j = i + 1;
         while (j < self.entries.count) {
             InputMirrorHistoryEntry *older = self.entries[j];
-            BOOL exactSame = [IMCompactHistoryNoWhitespace(newer.text) isEqualToString:IMCompactHistoryNoWhitespace(older.text)] &&
+            BOOL exactSame = [[newer compactHistoryText] isEqualToString:[older compactHistoryText]] &&
                              IMHistoryEntriesSameSource(newer, older);
             BOOL absorbDraft = (!older.wasSent && IMShouldAbsorbOlderUnsentDraft(newer, older));
             if (exactSame || absorbDraft) {
@@ -165,15 +238,24 @@ static BOOL IMShouldAbsorbOlderUnsentDraft(InputMirrorHistoryEntry *newer, Input
     return removed;
 }
 
-- (BOOL)save {
-    NSError *error=nil;
-    BOOL ok=[NSFileManager.defaultManager createDirectoryAtPath:self.path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:&error];
+- (NSDictionary *)snapshot {
     NSMutableArray *entries=NSMutableArray.new;
-    for (InputMirrorHistoryEntry *entry in self.entries) [entries addObject:[entry toDictionary]];
-    NSData *json=ok ? [NSJSONSerialization dataWithJSONObject:@{@"version":@1,@"retentionDays":@7,@"entries":entries} options:NSJSONWritingPrettyPrinted error:&error] : nil;
-    ok=json && [json writeToFile:self.path options:NSDataWritingAtomic error:&error];
-    if (ok) [NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions:@0600} ofItemAtPath:self.path error:NULL];
-    self.lastSaveError=error; return ok;
+    for(InputMirrorHistoryEntry *entry in self.entries)[entries addObject:[entry toDictionary]];
+    return @{@"version":@1,@"retentionDays":@7,@"entries":[entries copy]};
 }
+- (BOOL)save {
+    BOOL ok=[self.writer writeSnapshot:[self snapshot] path:self.path];
+    self.lastSaveError=[self.writer flushForPath:self.path];return ok;
+}
+- (void)saveAsynchronouslyWithCompletion:(void (^)(NSError *))completion {
+    __weak typeof(self) weakSelf=self;
+    [self.writer enqueue:[self snapshot] path:self.path completion:^(NSError *error){
+        weakSelf.lastSaveError=error;if(completion)completion(error);
+    }];
+}
+- (void)enqueueSnapshot:(NSDictionary *)snapshot atPath:(NSString *)path completion:(void (^)(NSError *))completion {
+    [self.writer enqueue:snapshot path:path completion:completion];
+}
+- (void)flushPendingWritesAndWait { self.lastSaveError=[self.writer flushForPath:self.path]; }
 
 @end

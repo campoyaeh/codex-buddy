@@ -439,6 +439,21 @@ NSColor *IMBulletColorForLevel(NSUInteger level, NSColor *accentColor, NSColor *
     return mutedColor ?: [accentColor colorWithAlphaComponent:0.48];
 }
 
+// A mixed Unicode NSCharacterSet scan is ~3.7ms for a plain 16K paragraph.
+// The fixed trigger vocabulary needs no per-character Objective-C dispatch.
+static BOOL IMContainsFormattingTrigger(NSString *text) {
+    CFStringInlineBuffer buffer;
+    CFStringInitInlineBuffer((__bridge CFStringRef)text,&buffer,CFRangeMake(0,text.length));
+    for(CFIndex i=0;i<(CFIndex)text.length;i++) {
+        unichar c=CFStringGetCharacterFromInlineBuffer(&buffer,i);
+        if(c>='0' && c<='9')return YES;
+        switch(c){case '@':case '$':case '/':case '`':case '*':case '#':case '>':case '+':case '-':
+            case 0x2022:case 0x25E6:case 0x25AA:case 0x25AB:case 0x25CF:case 0x25CB:case 0x25A0:case 0x25A1:
+            case 0x2023:case 0x2043:case 0x00B7:case 0x2013:case 0x2014:return YES;default:break;}
+    }
+    return NO;
+}
+
 NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
                                                     NSFont *baseFont,
                                                     NSColor *textColor,
@@ -468,6 +483,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
     };
     NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:safeText attributes:baseAttrs];
     if (!safeText.length) return attr;
+    if(!showMirrorSelection && !IMContainsFormattingTrigger(safeText))return attr;
 
     NSRegularExpression *taskRe = IMRegex(@"^([ \\t\\u00A0\\u3000]*)([-*+•◦▪▫●○■□‣⁃·–—])([ \\t\\u00A0\\u3000]+)(\\[[ xX]\\])([ \\t\\u00A0\\u3000]+)");
     NSRegularExpression *ulRe = IMRegex(@"^([ \\t\\u00A0\\u3000]*)([-*+•◦▪▫●○■□‣⁃·–—])([ \\t\\u00A0\\u3000]+)");
@@ -494,8 +510,13 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
         NSString *line = [safeText substringWithRange:contentRange];
         NSRange localAll = NSMakeRange(0, line.length);
 
+        NSUInteger leading=0;
+        while(leading<line.length && [[NSCharacterSet whitespaceCharacterSet] characterIsMember:[line characterAtIndex:leading]])leading++;
+        unichar first=leading<line.length ? [line characterAtIndex:leading] : 0;
+        BOOL bullet=[@"-*+•◦▪▫●○■□‣⁃·–—" rangeOfString:[NSString stringWithCharacters:&first length:1]].location!=NSNotFound;
+        BOOL digit=first>='0' && first<='9';
         NSTextCheckingResult *match = nil;
-        if ((match = [taskRe firstMatchInString:line options:0 range:localAll])) {
+        if (bullet && (match = [taskRe firstMatchInString:line options:0 range:localAll])) {
             NSString *indentStr = [line substringWithRange:[match rangeAtIndex:1]];
             NSRange bulletR = [match rangeAtIndex:2];
             NSString *bulletStr = [line substringWithRange:bulletR];
@@ -530,7 +551,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
                 [attr addAttribute:NSForegroundColorAttributeName value:mutedColor range:rest];
                 [attr addAttribute:NSStrikethroughStyleAttributeName value:@(NSUnderlineStyleSingle) range:rest];
             }
-        } else if ((match = [ulRe firstMatchInString:line options:0 range:localAll])) {
+        } else if (bullet && (match = [ulRe firstMatchInString:line options:0 range:localAll])) {
             NSRange indentR = [match rangeAtIndex:1];
             NSString *indentStr = [line substringWithRange:indentR];
             NSRange bulletR = [match rangeAtIndex:2];
@@ -578,7 +599,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
                 NSRange absLastSpace = NSMakeRange(contentRange.location + NSMaxRange(afterSpaceR) - 1, 1);
                 [attr addAttribute:NSKernAttributeName value:@(afterSpaceKern) range:absLastSpace];
             }
-        } else if ((match = [olRe firstMatchInString:line options:0 range:localAll])) {
+        } else if (digit && (match = [olRe firstMatchInString:line options:0 range:localAll])) {
             NSString *indentStr = [line substringWithRange:[match rangeAtIndex:1]];
             NSRange numR = [match rangeAtIndex:2];
             NSString *numStr = [line substringWithRange:numR];
@@ -602,7 +623,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
             NSRange absNum = NSMakeRange(contentRange.location + numR.location, numR.length);
             [attr addAttribute:NSForegroundColorAttributeName value:numColor range:absNum];
             [attr addAttribute:NSFontAttributeName value:monoAccentFont range:absNum];
-        } else if ((match = [quoteRe firstMatchInString:line options:0 range:localAll])) {
+        } else if (first=='>' && (match = [quoteRe firstMatchInString:line options:0 range:localAll])) {
             NSString *indentStr = [line substringWithRange:[match rangeAtIndex:1]];
             NSRange barR = [match rangeAtIndex:2];
             NSString *barStr = [line substringWithRange:barR];
@@ -624,7 +645,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
             NSRange absBar = NSMakeRange(contentRange.location + barR.location, barR.length);
             [attr addAttribute:NSForegroundColorAttributeName value:accentColor range:absBar];
             [attr addAttribute:NSFontAttributeName value:semiboldFont range:absBar];
-        } else if ((match = [headingRe firstMatchInString:line options:0 range:localAll])) {
+        } else if (first=='#' && (match = [headingRe firstMatchInString:line options:0 range:localAll])) {
             NSRange hashR = [match rangeAtIndex:1];
             CGFloat boost = (hashR.length == 1) ? 4.0 : (hashR.length == 2 ? 2.5 : 1.0);
             NSFont *hFont = [NSFont systemFontOfSize:fontSize + boost weight:NSFontWeightSemibold];
@@ -634,7 +655,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
 
         NSColor *chipBorder = [accentColor colorWithAlphaComponent:0.38];
         NSColor *chipFill = [accentColor colorWithAlphaComponent:0.13];
-        for (NSTextCheckingResult *mm in [mentionRe matchesInString:line options:0 range:localAll]) {
+        if ([line containsString:@"@"]) for (NSTextCheckingResult *mm in [mentionRe matchesInString:line options:0 range:localAll]) {
             NSRange absR = NSMakeRange(contentRange.location + mm.range.location, mm.range.length);
             [attr addAttribute:NSForegroundColorAttributeName value:accentColor range:absR];
             [attr addAttribute:NSFontAttributeName value:semiboldFont range:absR];
@@ -644,7 +665,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
             }
         }
 
-        for (NSTextCheckingResult *sm in [skillTokenRe matchesInString:line options:0 range:localAll]) {
+        if ([line containsString:@"$"]) for (NSTextCheckingResult *sm in [skillTokenRe matchesInString:line options:0 range:localAll]) {
             NSRange absR = NSMakeRange(contentRange.location + sm.range.location, sm.range.length);
             [attr addAttribute:NSForegroundColorAttributeName value:accentColor range:absR];
             [attr addAttribute:NSFontAttributeName value:semiboldFont range:absR];
@@ -652,7 +673,7 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
             [attr addAttribute:InputMirrorChipFillColorAttributeName value:chipFill range:absR];
         }
 
-        for (NSTextCheckingResult *slm in [slashCmdRe matchesInString:line options:0 range:localAll]) {
+        if ([line containsString:@"/"]) for (NSTextCheckingResult *slm in [slashCmdRe matchesInString:line options:0 range:localAll]) {
             NSRange absR = NSMakeRange(contentRange.location + slm.range.location, slm.range.length);
             [attr addAttribute:NSForegroundColorAttributeName value:accentColor range:absR];
             [attr addAttribute:NSFontAttributeName value:semiboldFont range:absR];
@@ -660,13 +681,13 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
             [attr addAttribute:InputMirrorChipFillColorAttributeName value:chipFill range:absR];
         }
 
-        for (NSTextCheckingResult *cm in [codeRe matchesInString:line options:0 range:localAll]) {
+        if ([line containsString:@"`"]) for (NSTextCheckingResult *cm in [codeRe matchesInString:line options:0 range:localAll]) {
             NSRange absR = NSMakeRange(contentRange.location + cm.range.location, cm.range.length);
             [attr addAttribute:NSFontAttributeName value:codeFont range:absR];
             if (codeBgColor) [attr addAttribute:NSBackgroundColorAttributeName value:codeBgColor range:absR];
         }
 
-        for (NSTextCheckingResult *bm in [boldRe matchesInString:line options:0 range:localAll]) {
+        if ([line containsString:@"**"]) for (NSTextCheckingResult *bm in [boldRe matchesInString:line options:0 range:localAll]) {
             NSRange absR = NSMakeRange(contentRange.location + bm.range.location, bm.range.length);
             [attr addAttribute:NSFontAttributeName value:semiboldFont range:absR];
             if (bm.range.length >= 4) {
@@ -688,7 +709,19 @@ NSAttributedString *InputMirrorFormatAttributedText(NSString *text,
 }
 
 
+@interface InputMirrorHistoryEntry ()
+@property(nonatomic, copy) NSString *cachedCompactText;
+@end
 @implementation InputMirrorHistoryEntry
+@synthesize text=_text;
+- (void)setText:(NSString *)text {
+    _text=[text copy];self.cachedCompactText=nil;
+}
+- (NSString *)compactHistoryText {
+    if(!self.cachedCompactText)self.cachedCompactText=IMCompactHistoryNoWhitespace(self.text);
+    return self.cachedCompactText;
+}
+
 
 - (NSDictionary<NSString *, id> *)toDictionary {
     return @{

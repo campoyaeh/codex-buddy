@@ -159,6 +159,7 @@
 @property(nonatomic) NSUInteger dispatchedPresses;
 @property(nonatomic) NSUInteger menuPasteRequests;
 @property(nonatomic) BOOL acceptsMenuPaste;
+@property(nonatomic) BOOL silentAXWriteNoop;
 @property(nonatomic, copy) NSString *nativeValueAfterPIDPaste;
 @property(nonatomic, copy) NSArray<NSNumber *> *submissionResults;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *submissionAttemptTimes;
@@ -182,7 +183,7 @@
     return status == kAXErrorSuccess ? ([self readSyncText:element] ?: @"") : nil;
 }
 - (BOOL)writeSyncText:(NSString *)text element:(AXUIElementRef)element {
-    if (self.acceptsAXWrite) self.nativeValue=text;
+    if (self.acceptsAXWrite && !self.silentAXWriteNoop) self.nativeValue=text;
     return self.acceptsAXWrite;
 }
 - (void)postSyncKey:(CGKeyCode)key flags:(CGEventFlags)flags pid:(pid_t)pid {
@@ -533,8 +534,31 @@ static int CheckMirrorReliability(NSString *root) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(.14 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ slow.inputFocused = YES; });
     [slow flushLocalEditsToTargetAndSend:NO];
     VERIFY(SpinUntil(1.0, ^BOOL { return !slow.syncInFlight; }));
-    VERIFY(!slow.textView.string.length && !slow.hasLocalEditsPendingSync && slow.pasteKeys == 1);
+    VERIFY(!slow.textView.string.length && !slow.hasLocalEditsPendingSync && slow.pasteKeys == 1 && slow.activationCount >= 2);
     [slow.privateBoard releaseGlobally];
+    // Electron/WebView fake AXValue writability must detect unchanged readback and fall back to PID paste.
+    NativeInjectionProbe *fakeAX = InjectionFixture(@"[MIRROR-TEST] electron fake ax write");
+    fakeAX.targetBundleID = @"com.google.antigravity";
+    fakeAX.targetAppName = @"Antigravity";
+    fakeAX.acceptsAXWrite = YES;
+    fakeAX.silentAXWriteNoop = YES;
+    [fakeAX syncAndSend];
+    VERIFY(SpinUntil(1.8, ^BOOL { return !fakeAX.syncInFlight; }));
+    VERIFY(!fakeAX.targetSupportsLiveAXWrite && fakeAX.targetRejectedAXDirectWrite && fakeAX.pasteKeys == 1 && fakeAX.submissionRequests == 1);
+    VERIFY(!fakeAX.textView.string.length && !fakeAX.unsyncedDrafts.count);
+    VERIFY([fakeAX.txTraceRecords.lastObject[@"tx_outcome"] isEqual:@"COMMITTED_SEND_ACKED"]);
+    [fakeAX.privateBoard releaseGlobally];
+    // Conflicting write message must not be misclassified as FAIL_WINDOW_MISMATCH, and Esc after a failed dismiss_flush must dismiss cleanly.
+    NativeInjectionProbe *conflict = InjectionFixture(@"[MIRROR-TEST] conflict message classification");
+    conflict.targetBundleID = @"com.openai.codex";
+    conflict.syncAttachmentContext = [conflict newTxDiagnosticForEntry:@"dismiss_flush"];
+    [conflict failSyncWithMessage:IMConflictingWriteMessage];
+    VERIFY([conflict.syncAttachmentContext.txOutcome isEqual:@"FAIL_WRITE_UNVERIFIED"]);
+    NSUInteger txBeforeDismiss = conflict.txTraceRecords.count;
+    [conflict dismissTemporarily];
+    VERIFY(!conflict.syncInFlight && conflict.unsyncedDrafts.count == 1 && conflict.txTraceRecords.count == txBeforeDismiss + 1);
+    VERIFY([conflict.txTraceRecords.lastObject[@"tx_outcome"] isEqual:@"EARLY_EMPTY_IGNORED"]);
+    [conflict.privateBoard releaseGlobally];
     NSString *key = @"v2|strong|com.openai.codex|thread:write-only-cold";
     NSString *path = [root stringByAppendingPathComponent:@"write-only-cold.json"];
     NativeStoredDraftProbe *handed = StoredDraftFixture(@"[MIRROR-TEST] 已交给原框的正文", key, path);
@@ -551,6 +575,7 @@ static int CheckMirrorReliability(NSString *root) {
     NSMutableDictionary *legacy = encoded.mutableCopy;
     [legacy removeObjectForKey:@"manualRecoveryOnly"];
     VERIFY(![InputMirrorHistoryEntry fromDictionary:legacy].manualRecoveryOnly);
+    [handed.historyStore flushPendingWritesAndWait];
     NativeStoredDraftProbe *restarted = StoredDraftFixture(@"", key, path);
     restarted.hasLocalEditsPendingSync = NO;
     VERIFY(!ReconcileDraft(restarted, @"", key, NO));
@@ -562,6 +587,7 @@ static int CheckMirrorReliability(NSString *root) {
     restarted.hasLocalEditsPendingSync = YES;
     [restarted saveCurrentDraftIfNeeded];
     [restarted captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:NO];
+    [restarted.historyStore flushPendingWritesAndWait];
     NativeStoredDraftProbe *newRevision = StoredDraftFixture(@"", key, path);
     newRevision.hasLocalEditsPendingSync = NO;
     VERIFY(!ReconcileDraft(newRevision, @"", key, NO));
@@ -776,6 +802,15 @@ static int CheckAckDiagnostics(NSString *root) {
     VERIFY([slow.ackDiagnostic[@"reject_code"] isEqual:@"R_BLOCKING_AX_OR_BUDGET"]);
     VERIFY([slow.ackDiagnostic[@"blocking_reason"] isEqual:@"deadline_80ms"]);
     VERIFY([slow.ackDiagnostic[@"ax_error"] intValue] == kAXErrorCannotComplete);
+    // Unfocused remounted empty Codex composer returning kAXErrorFailure (-25200) on AXSelectedTextRange / AXDOMClassList / non-text AXValue must still confirm empty.
+    FixtureSubmissionReader *unfocusedEmpty = FixtureSubmissionReader.new;
+    [unfocusedEmpty setNode:@{@"AXRole": @"AXTextArea", @"AXValue": @"", @"AXNumberOfCharacters": @0,
+        @"AXSelectedTextRangeError": @(kAXErrorFailure), @"AXDOMClassListError": @(kAXErrorFailure),
+        @"AXChildren": @[@"group-child"]} element:@"editor"];
+    [unfocusedEmpty setNode:@{@"AXRole": @"AXGroup", @"AXValue": @0, @"AXDOMClassListError": @(kAXErrorFailure)} element:@"group-child"];
+    unfocusedEmpty.ackDiagnostic = NSMutableDictionary.new;
+    VERIFY([owner ackElementWasConsumed:@"editor" submitted:submitted codex:YES reader:unfocusedEmpty]);
+    VERIFY([unfocusedEmpty.ackDiagnostic[@"reject_code"] isEqual:@"ACK_CONSUMED_OK"]);
     // Exercise the real raw context reader with private route/title/workspace markers.
     FixtureRawSubmissionReader *metadata = FixtureRawSubmissionReader.new;
     [metadata setNode:@{@"AXRole": @"AXWindow", @"AXTitle": secret, @"AXDocument": [@"file:///" stringByAppendingString:secret]} element:@"window"];
@@ -788,6 +823,7 @@ static int CheckAckDiagnostics(NSString *root) {
     VERIFY([metadata.ackDiagnostic[@"matched_thread_route"] isEqual:@1]);
     [owner recordAckDiagnostic:metadata.ackDiagnostic];
     NSString *metadataPath = [owner.dataDirectory stringByAppendingPathComponent:@"input-mirror-ack-diagnostics.json"];
+    [owner.historyStore flushPendingWritesAndWait];
     NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
     NSDictionary *metadataDisk = [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:NULL];
     NSDictionary *metadataRecord = [metadataDisk[@"records"] lastObject];
@@ -801,6 +837,7 @@ static int CheckAckDiagnostics(NSString *root) {
     for (NSString *key in @[@"text", @"window_title", @"url", @"contextKey", @"scope_hash", @"local_len", @"value_shape", @"focus_role_code"]) hostile[key] = secret;
     for (NSUInteger i = 0; i < 40; i++) [owner recordAckDiagnostic:hostile];
     NSString *path = [owner.dataDirectory stringByAppendingPathComponent:@"input-mirror-ack-diagnostics.json"];
+    [owner.historyStore flushPendingWritesAndWait];
     NSData *data = [NSData dataWithContentsOfFile:path];
     NSString *wire = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     VERIFY(data.length && ![wire containsString:secret] && ![wire containsString:submitted]);
@@ -834,6 +871,136 @@ static id AckRange(CFIndex location, CFIndex length) {
     CFRange range = CFRangeMake(location, length);
     return CFBridgingRelease(AXValueCreate(kAXValueCFRangeType, &range));
 }
+@interface FixtureSubmitScannerReader : FixtureSubmissionReader
+@property(nonatomic) NSUInteger presses;
+@property(nonatomic) AXError pressError;
+@end
+@implementation FixtureSubmitScannerReader
+- (BOOL)isSubmitElement:(id)element { return element && [self node:element] != nil; }
+- (BOOL)submitWindowMatches:(id)window pid:(pid_t)pid { return [window isEqual:@"window"]; }
+- (BOOL)submitInputIsFocused:(id)element pid:(pid_t)pid { return [self.focus isEqual:element]; }
+- (NSArray *)submitActionsForElement:(id)element error:(AXError *)error { if(error)*error=kAXErrorSuccess;return @[(id)kAXPressAction]; }
+- (AXError)performSubmitPress:(id)element { self.presses++;return self.pressError; }
+@end
+static NSDictionary *SubmitNode(NSString *role, CGRect rect, NSArray *children, NSString *parent) {
+    CGPoint point=rect.origin;CGSize size=rect.size;
+    NSMutableDictionary *n=[@{@"AXRole":role,@"AXPosition":CFBridgingRelease(AXValueCreate(kAXValueCGPointType,&point)),
+        @"AXSize":CFBridgingRelease(AXValueCreate(kAXValueCGSizeType,&size)),@"AXChildren":children ?: @[]} mutableCopy];
+    if(parent)n[@"AXParent"]=parent;return n;
+}
+static int CheckProductionSubmitScanner(void) {
+    for(NSString *kind in @[@"readonly",@"editable",@"combo-error",@"ancestor-budget",@"oversize",@"ambiguous-action",@"disabled",@"ambiguous-ipc",@"in-editor-controls"]){
+        FixtureSubmitScannerReader *r=FixtureSubmitScannerReader.new;r.focus=@"input";
+        [r setNode:SubmitNode(@"AXTextArea",CGRectMake(20,100,600,60),nil,@"inner") element:@"input"];
+        NSMutableDictionary *combo=[SubmitNode(@"AXComboBox",CGRectMake(20,170,80,25),nil,@"inner") mutableCopy];
+        combo[@"AXEditable"]=[kind isEqual:@"editable"] ? @YES : @NO;combo[@"AXSelectedTextRange"]=AckRange(0,0);
+        if([kind isEqual:@"combo-error"])combo[@"AXEditableError"]=@(kAXErrorCannotComplete);
+        [r setNode:combo element:@"combo"];
+        NSMutableDictionary *send=[SubmitNode(@"AXButton",CGRectMake(560,170,40,30),nil,@"inner") mutableCopy];
+        send[@"AXTitle"]=@"Send";send[@"AXEnabled"]=@(![kind isEqual:@"disabled"]);[r setNode:send element:@"send"];
+        NSMutableArray *children=[@[@"input",@"combo"] mutableCopy];
+        if([@[@"ancestor-budget",@"oversize"] containsObject:kind]){
+            for(NSUInteger i=0;i<([kind isEqual:@"oversize"] ? 170 : 82);i++){
+                NSString *key=[NSString stringWithFormat:@"leaf-%lu",(unsigned long)i];[children addObject:key];
+                [r setNode:SubmitNode(@"AXStaticText",CGRectMake(20,100,1,1),nil,@"inner") element:key];
+            }
+        }
+        if(![kind isEqual:@"ancestor-budget"])[children addObject:@"send"];
+        [r setNode:SubmitNode(@"AXGroup",CGRectMake(10,90,620,120),children,@"middle") element:@"inner"];
+        [r setNode:SubmitNode(@"AXGroup",CGRectMake(10,90,620,120),@[@"inner"],@"outer") element:@"middle"];
+        [r setNode:SubmitNode(@"AXGroup",CGRectMake(10,90,620,120),@[@"middle",@"send"],@"window") element:@"outer"];
+        [r setNode:@{@"AXRole":@"AXWindow"} element:@"window"];
+        if([kind isEqual:@"ambiguous-action"]){[r node:@"inner"][@"AXChildren"]=[children arrayByAddingObject:@"send2"];[r setNode:send element:@"send2"];}
+        if([kind isEqual:@"in-editor-controls"]){
+            [r node:@"input"][@"AXChildren"]=@[@"send"];
+            [r node:@"inner"][@"AXChildren"]=@[@"input",@"combo"];
+        }
+        if([kind isEqual:@"ambiguous-ipc"])r.pressError=kAXErrorCannotComplete;
+        NSMutableDictionary *d=NSMutableDictionary.new;
+        IMAXSubmitResult result=IMAXPressSubmitButtonUsingReader(999999,@"input",@"window",r,d);
+        BOOL dispatch=[@[@"readonly",@"ancestor-budget",@"ambiguous-ipc",@"in-editor-controls"] containsObject:kind];
+        VERIFY(result==([kind isEqual:@"disabled"] ? IMAXSubmitDisabled : dispatch ? IMAXSubmitDispatched : IMAXSubmitNotDispatched));
+        VERIFY(r.presses==(dispatch ? 1 : 0));
+        if(dispatch)VERIFY([d[@"submit_route"] isEqual:@"axpress-primary"]);
+    }
+    puts("Production submit scanner: readonly combobox + range, >160 cumulative ancestor visits, editable/error/truncated/duplicate/disabled/ambiguous IPC paths passed; real traversal, isolated AX IO.");
+    return 0;
+}
+
+// The reported Codex empty composer contains toolbar buttons. Exercise the
+// production resolver/ACK/history path, substituting only external AX attributes.
+static int CheckEmptyComposerControls(NSString *root) {
+    VERIFY(!IMAXComposerComboIsEditable(@NO, nil));
+    VERIFY(!IMAXComposerComboIsEditable(@NO, AckRange(0,0)));
+    VERIFY(!IMAXComposerComboIsEditable(nil, nil));
+    VERIFY(IMAXComposerComboIsEditable(@YES, nil));
+    VERIFY(IMAXComposerComboIsEditable(nil, AckRange(0,0)));
+    VERIFY(!IMAXComposerComboIsEditable(@NO, @"invalid-range"));
+    for (NSString *kind in @[@"toolbar", @"label-child", @"residue", @"chip", @"file", @"media", @"error", @"missing-count", @"payload-button", @"alias-button", @"contains-send", @"only-send", @"model-setting", @"lf-one", @"plain-chip", @"plain-chip-send", @"file-model", @"file-send", @"payload-button-send", @"file-model-exe", @"model-codex"]) {
+        NativeStoredAcknowledgementProbe *p = StoredAcknowledgementFixture(@"v2|medium|com.openai.codex|pid:999999|title:empty-controls",
+            [root stringByAppendingPathComponent:[kind stringByAppendingString:@"-controls.json"]]);
+        if ([@[@"contains-send",@"payload-button-send"] containsObject:kind]) p.textView.string=@"Send the report";
+        if ([kind isEqual:@"only-send"]) p.textView.string=@"Send";
+        if ([kind isEqual:@"alias-button"]) p.confirmedChipAliases[@"$example"] = @[@"Translated skill"];
+        p.onDispatch = ^(NativeAcknowledgementProbe *x) {
+            SetAcknowledgementTarget(x, NO, @"web", [kind isEqual:@"lf-one"] ? @"\n" : @"", [kind isEqual:@"missing-count"] ? nil : [kind isEqual:@"lf-one"] ? @1 : @0);
+            id original = (__bridge id)x.targetElement;
+            [x.reader node:original][@"AXChildren"] = @[@"control"];
+            NSMutableDictionary *button = [@{@"AXRole":@"AXButton", @"AXTitle":@"Send", @"AXChildren":@[]} mutableCopy];
+            if ([@[@"payload-button",@"payload-button-send"] containsObject:kind]) button[@"AXTitle"] = x.textView.string;
+            if ([kind isEqual:@"alias-button"]) button[@"AXTitle"] = @"Translated skill";
+            if ([kind isEqual:@"chip"]) button[@"AXDOMClassList"] = @[@"inline-mention"];
+            if ([kind isEqual:@"file"]) button[@"AXTitle"] = @"report.pdf";
+            if ([kind isEqual:@"plain-chip"]) button[@"AXTitle"] = @"产品研发";
+            if ([kind isEqual:@"plain-chip-send"]) button[@"AXTitle"] = @"Send the report";
+            if ([kind isEqual:@"file-model"]) button[@"AXTitle"] = @"GPT-5.2.png";
+            if ([kind isEqual:@"file-model-exe"]) button[@"AXTitle"] = @"GPT-5.2.exe";
+            if ([kind isEqual:@"model-codex"]) button[@"AXTitle"] = @"GPT-5.2-Codex";
+            if ([kind isEqual:@"file-send"]) button[@"AXTitle"] = @"Send report.pdf";
+            if ([kind isEqual:@"model-setting"]) button[@"AXTitle"] = @"GPT-5.2";
+            if ([kind isEqual:@"error"]) button[@"AXTitleError"] = @(kAXErrorCannotComplete);
+            if ([@[@"label-child",@"residue",@"media"] containsObject:kind]) {
+                button[@"AXChildren"] = @[@"leaf"];
+                [x.reader setNode:@{@"AXRole":[kind isEqual:@"media"] ? @"AXImage" : @"AXStaticText",
+                    @"AXValue":[kind isEqual:@"residue"] ? @"actual unsent content" : @"Send"} element:@"leaf"];
+            }
+            [x.reader setNode:button element:@"control"];
+        };
+        if ([@[@"contains-send",@"only-send",@"model-setting"] containsObject:kind]) {
+            id input=(__bridge id)p.targetElement;
+            [p.reader setNode:@{@"AXRole":@"AXTextArea",@"AXValue":@"",@"AXNumberOfCharacters":@0,@"AXChildren":@[@"pre-control"]} element:input];
+            [p.reader setNode:@{@"AXRole":@"AXButton",@"AXTitle":[kind isEqual:@"model-setting"] ? @"GPT-5.2" : @"Send"} element:@"pre-control"];
+            p.reader.codexComposer=YES;p.reader.submittedText=p.textView.string;
+            AXError error=kAXErrorSuccess;BOOL placeholder=NO;
+            VERIFY([[p.reader syncValueForElement:input placeholder:&placeholder error:&error] isEqual:@""] && IMAxErrorIsAllowedMissing(error));
+        }
+        if ([@[@"plain-chip-send",@"file-model",@"file-send",@"payload-button-send",@"file-model-exe"] containsObject:kind]) {
+            id input=(__bridge id)p.targetElement;
+            NSString *label=[kind isEqual:@"file-model"] ? @"GPT-5.2.png" : [kind isEqual:@"file-model-exe"] ? @"GPT-5.2.exe" : [kind isEqual:@"file-send"] ? @"Send report.pdf" : @"Send the report";
+            [p.reader setNode:@{@"AXRole":@"AXTextArea",@"AXValue":@"",@"AXNumberOfCharacters":@0,@"AXChildren":@[@"pre-content"]} element:input];
+            [p.reader setNode:@{@"AXRole":@"AXButton",@"AXTitle":label} element:@"pre-content"];
+            p.reader.codexComposer=YES;p.reader.submittedText=p.textView.string;
+            AXError error=kAXErrorSuccess;BOOL placeholder=NO;
+            VERIFY([p.reader syncValueForElement:input placeholder:&placeholder error:&error] == nil);
+        }
+        [p syncAndSend];
+        VERIFY(SpinUntil(3., ^BOOL { return !p.syncInFlight; }));
+        BOOL accepted = [@[@"toolbar",@"label-child",@"missing-count",@"contains-send",@"only-send",@"model-setting",@"model-codex",@"lf-one"] containsObject:kind];
+        VERIFY(p.dispatchedPresses == 1 && p.returnKeys == 0 && p.pasteKeys == 1);
+        VERIFY(p.historyEntries.firstObject.wasSent == accepted);
+        VERIFY((p.textView.string.length == 0) == accepted);
+        VERIFY((p.unsyncedDrafts.count == 0) == accepted);
+        if (accepted) {
+            [p reconcileScopedFocusText:@"" selection:NSMakeRange(0,0) bundleID:@"com.openai.codex" appName:@"Codex"
+                pid:999999 appIcon:nil contextKey:@"v2|medium|com.openai.codex|pid:999999|title:empty-controls"];
+            VERIFY(!p.textView.string.length);
+        }
+        [p.privateBoard releaseGlobally];
+    }
+    puts("Empty composer controls: single submit, durable ACK and no refill; chips/files/media/IO errors retained.");
+    return 0;
+}
+
 static int CheckVerifiedPlaceholderAcknowledgement(NSString *root) {
     NSString *hint = @"Plan, search, build anything";
     InputMirrorController *owner = [[InputMirrorController alloc] initWithDataDirectory:[root stringByAppendingPathComponent:@"r8-matrix"]];
@@ -939,6 +1106,7 @@ static int CheckVerifiedPlaceholderAcknowledgement(NSString *root) {
         VERIFY(!p.textView.string.length && !p.unsyncedDrafts.count && p.historyEntries.count == 1);
         VERIFY(p.historyEntries.firstObject.wasSent && !p.historyEntries.firstObject.manualRecoveryOnly);
         VERIFY(p.submissionRequests == 1 && !p.returnKeys && !p.resignWrites);
+        [p.historyStore flushPendingWritesAndWait];
         NativeStoredDraftProbe *again = StoredDraftFixture(@"", scope, path); again.hasLocalEditsPendingSync = NO;
         VERIFY(!ReconcileDraft(again, @"", scope, NO));
         VERIFY(!again.textView.string.length && !again.unsyncedDrafts.count);
@@ -1119,6 +1287,9 @@ static int CheckTransmissionReadback(void) {
         @[@"boolean-count", @{@"AXValue":@"", @"AXNumberOfCharacters":@NO}, NSNull.null],
         @[@"wrong-value-type", @{@"AXNumberOfCharacters":@0, @"AXValue":@3}, NSNull.null],
         @[@"placeholder", @{@"AXValue":hint, @"AXNumberOfCharacters":@0, @"AXPlaceholderValue":hint}, hint],
+        @[@"explicit-placeholder-with-count", @{@"AXValue":hint, @"AXNumberOfCharacters":@(hint.length), @"AXPlaceholderValue":hint}, hint],
+        @[@"codex-empty-lf-count1", @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1}, @""],
+        @[@"codex-empty-lf-nocount", @{@"AXValue":@"\n"}, @""],
         @[@"ambiguous-hint-count", @{@"AXValue":hint, @"AXNumberOfCharacters":@(hint.length)}, NSNull.null],
         @[@"ambiguous-hint-no-count", @{@"AXValue":hint}, NSNull.null],
         @[@"intentional-hint", @{@"AXValue":hint, @"AXNumberOfCharacters":@(hint.length)}, hint],
@@ -1141,7 +1312,7 @@ static int CheckTransmissionReadback(void) {
         if (entry[2] == NSNull.null) { VERIFY(!text && status != kAXErrorSuccess && !placeholder); }
         else {
             VERIFY(status == kAXErrorSuccess && [text isEqual:entry[2]]);
-            VERIFY(placeholder == [kind isEqual:@"placeholder"]);
+            VERIFY(placeholder == ([kind isEqual:@"placeholder"] || [kind isEqual:@"explicit-placeholder-with-count"]));
             if (placeholder) VERIFY(text.length > 0);
         }
     }
@@ -1220,6 +1391,7 @@ static int CheckWriteScopeAndReadback(NSString *root) {
     bad[@"tx_entry"] = @"tx_settle_300ms";
     [owner recordTxDiagnosticRecord:bad];
     NSString *path = [owner.dataDirectory stringByAppendingPathComponent:@"input-mirror-ack-diagnostics.json"];
+    [owner.historyStore flushPendingWritesAndWait];
     NSString *wire = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
     VERIFY(wire.length && ![wire containsString:secret]);
     puts("R11 write scope: window identity, unique remount, retained focus, explicit placeholder, zero empty-transaction churn and private diagnostic whitelist passed");
@@ -1240,6 +1412,7 @@ static int CheckTxDiagnostics(NSString *root) {
     for (NSUInteger i = 0; i < 30; i++) [owner recordTxDiagnosticRecord:tx];
     VERIFY(owner.txTraceRecords.count == 24 && [owner.ackTraceRecords isEqual:beforeAck]);
     NSString *path = [owner.dataDirectory stringByAppendingPathComponent:@"input-mirror-ack-diagnostics.json"];
+    [owner.historyStore flushPendingWritesAndWait];
     NSDictionary *disk = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path] options:0 error:NULL];
     VERIFY([disk[@"records"] count] == 32 && [disk[@"tx_records"] count] == 24);
     NSDictionary *diskTx=[disk[@"tx_records"] lastObject];
@@ -1253,6 +1426,7 @@ static int CheckTxDiagnostics(NSString *root) {
     NSMutableDictionary *hostile = [tx mutableCopy];
     for (NSString *key in @[@"text", @"scope_hash", @"local_len", @"url", @"workspace", @"contextKey", @"placeholder", @"child_value", @"tx_outcome", @"paste_route"]) hostile[key] = sentinel;
     [owner recordTxDiagnosticRecord:hostile];
+    [owner.historyStore flushPendingWritesAndWait];
     NSString *wire = [[NSString alloc] initWithData:[NSData dataWithContentsOfFile:path] encoding:NSUTF8StringEncoding];
     VERIFY(![wire containsString:sentinel] && ![wire containsString:@"scope_hash"] && ![wire containsString:@"local_len"]);
     VERIFY(![[owner latestAckDiagnosticSummary] containsString:sentinel]);
@@ -1807,12 +1981,17 @@ static int CheckLateClipboardAndSubmit(void) {
 @property(nonatomic) BOOL claimedAlive;
 @property(nonatomic) BOOL claimedTerminated;
 @property(nonatomic) BOOL readAttachments;
+@property(nonatomic) BOOL externalAttachmentStrip;
+@property(nonatomic) NSInteger composerAttachmentNodes;
 @property(nonatomic) NSUInteger managerOnlyAttachment;
 @property(nonatomic) NSUInteger managerReads;
 @property(nonatomic, strong) NSMutableArray<NSString *> *attachmentTypes;
 @property(nonatomic, strong) NSMutableArray<NSData *> *deliveredAttachments;
 @end
 @implementation NativeClipboardLeaseProbe
+- (NSInteger)composerAttachmentNodeCountForElement:(id)element {
+    return self.externalAttachmentStrip ? self.composerAttachmentNodes : -1;
+}
 - (BOOL)pasteSyncTextUsingMenu:(NSString *)text pid:(pid_t)pid context:(IMAttachmentReplayContext *)context {
     BOOL issued = [super pasteSyncTextUsingMenu:text pid:pid context:context];
     if (issued) self.nativeValue = [self.privateBoard stringForType:NSPasteboardTypeString];
@@ -1832,7 +2011,8 @@ static int CheckLateClipboardAndSubmit(void) {
                 NSData *data = [self.privateBoard dataForType:type];
                 if (data.length) {
                     [self.deliveredAttachments addObject:data];
-                    self.nativeValue = [self.nativeValue stringByAppendingString:@"\uFFFC"];
+                    if (self.externalAttachmentStrip) self.composerAttachmentNodes++;
+                    else self.nativeValue = [self.nativeValue stringByAppendingString:@"\uFFFC"];
                 }
             }
             return;
@@ -2235,13 +2415,205 @@ static int CheckClipboardAttachments(NSString *root) {
         VERIFY([p verifiedPayloadStillReadyToSubmit:p.targetElement context:c] == [shape isEqual:@"\uFFFCxy\uFFFC"]);
         [p.privateBoard releaseGlobally];
     }
-    printf("TC-MU4.6 unread first PNG, manager-only first/final PNG, ordered PNG/file URL, attachment-only ACK boundary, mixed P2 and payload guard passed\n");
+    // External attachment strip (e.g. Antigravity): no \uFFFC in AXValue; container node count confirms receipt.
+    for (NSNumber *managerOnly in @[@NO, @YES]) {
+        NativeClipboardLeaseProbe *p = ClipboardFixture(@"[MIRROR-TEST] screenshot");
+        p.targetBundleID = @"com.google.antigravity"; p.targetAppName = @"Antigravity";
+        p.acceptsPaste = YES; p.acceptsAXWrite = YES; p.readAttachments = YES;
+        p.externalAttachmentStrip = YES; p.composerAttachmentNodes = 3;
+        if (managerOnly.boolValue) p.managerOnlyAttachment = 1;
+        [p.pendingAttachmentList addObject:first];
+        [p syncAndSend]; VERIFY(SpinUntil(5., ^BOOL { return !p.syncInFlight; }));
+        if (managerOnly.boolValue) {
+            VERIFY(p.managerReads == 1 && !p.sentRecords && !p.submissionRequests && p.pendingAttachmentList.count == 1);
+            VERIFY([p restoreRetainedUserClipboard]);
+        } else {
+            VERIFY(p.deliveredAttachments.count == 1 && p.composerAttachmentNodes == 4);
+            VERIFY(p.dispatchedPresses == 1 && p.sentRecords == 1 && !p.pendingAttachmentList.count);
+            VERIFY(![p hasRetainedUserClipboardToRestore] && [BoardText(p) isEqual:@"original user clipboard"]);
+        }
+        [p.privateBoard releaseGlobally];
+    }
+    // Stale mouse-down before sync started must not cancel; explicit recovery works after invalidated unread cancel drains.
+    {
+        NativeClipboardLeaseProbe *p = ClipboardFixture(@"[MIRROR-TEST] stale mouse");
+        p.acceptsPaste = NO;
+        [p syncAndSend];
+        VERIFY(SpinUntil(1., ^BOOL { return p.pasteKeys == 1 && p.syncInFlight; }));
+        NSTimeInterval staleTime = p.syncAttachmentContext.startedAt - 0.05;
+        NSEvent *staleClick = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0
+            timestamp:staleTime windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1.0];
+        [p handleExternalMouseDownEvent:staleClick];
+        VERIFY(p.syncInFlight);
+        [p cancelSyncSessionForDiagnosticReason:@"CANCELLED_MOUSE_CLICK"];
+        VERIFY(!p.syncInFlight && p.retainedClipboardLease.lastIssuedProvider.invalidated);
+        p.retainedClipboardLease.lastIssuedAt = NSProcessInfo.processInfo.systemUptime - 1.0;
+        p.acceptsMenuPaste = YES;
+        VERIFY([p recoverUnverifiedEmptySync] && R11WaitForSync(p));
+        VERIFY(p.menuPasteRequests == 1 && [p.nativeValue isEqual:@"[MIRROR-TEST] stale mouse"]);
+        VERIFY([p restoreRetainedUserClipboard]);
+        [p.privateBoard releaseGlobally];
+    }
+    printf("TC-MU4.6 unread first PNG, manager-only first/final PNG, ordered PNG/file URL, attachment-only ACK boundary, mixed P2, external strip, stale mouse and payload guard passed\n");
     return 0;
 }
 
 static int CheckClipboardMatrix(NSString *root) {
     return CheckLateClipboardAndSubmit() || CheckClipboardReadRaces() || CheckConsecutiveClipboardWrites() || CheckClipboardTransfers() ||
            CheckClipboardNewUserCopy() || CheckClipboardTermination() || CheckClipboardAttachments(root);
+}
+
+@interface NativeExternalKeyProbe : NativeInjectionProbe
+@property(nonatomic,strong) R9ObservationFront *workspaceFront;
+@property(nonatomic) NSUInteger wakeCalls;
+@property(nonatomic) NSUInteger scheduledPolls;
+@property(nonatomic) NSUInteger windowChecks;
+@property(nonatomic) NSUInteger focusChecks;
+@property(nonatomic,copy) NSString *cancellationReason;
+@end
+@implementation NativeExternalKeyProbe
+- (void)startMonitoring { } // This fixture never registers desktop/global input observers.
+- (NSRunningApplication *)frontmostWorkspaceApplication { return (id)self.workspaceFront; }
+- (void)wakeInputObservation { self.wakeCalls++; [super wakeInputObservation]; }
+- (void)schedulePollAfterDelay:(NSTimeInterval)delay reason:(NSString *)reason {
+    self.scheduledPolls++; [super schedulePollAfterDelay:delay reason:reason];
+}
+- (BOOL)syncWindowMatches:(id)window pid:(pid_t)pid {
+    self.windowChecks++; return [super syncWindowMatches:window pid:pid];
+}
+- (BOOL)syncInputIsFocused:(AXUIElementRef)element pid:(pid_t)pid {
+    self.focusChecks++; return [super syncInputIsFocused:element pid:pid];
+}
+- (void)cancelSyncSessionForDiagnosticReason:(NSString *)reason {
+    self.cancellationReason=reason; [super cancelSyncSessionForDiagnosticReason:reason];
+}
+@end
+static NSEvent *ExternalFixtureKey(NSString *text, unsigned short code, BOOL repeat) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:0 context:nil characters:text
+        charactersIgnoringModifiers:text isARepeat:repeat keyCode:code];
+}
+static NativeExternalKeyProbe *ExternalKeyFixture(BOOL key) {
+    NativeExternalKeyProbe *p=(id)InjectionFixtureForClass(NativeExternalKeyProbe.class,@"retained mirror draft");
+    NativeR11PanelProbe *panel=NativeR11PanelProbe.new;panel.visible=YES;panel.key=key;p.panel=(id)panel;
+    p.workspaceFront=R9Front(YES);p.enabled=YES;p.monitoringInput=YES;
+    p.targetDraftContextKey=@"v2|strong|com.openai.codex|thread:external-key";
+    InputMirrorDraft *draft=InputMirrorDraft.new;draft.unverifiedWritePending=YES;
+    draft.writeAttemptedWindow=p.targetWindow;p.unsyncedDrafts[[p currentDraftKey]]=draft;
+    p.syncAttachmentContext=IMAttachmentReplayContext.new;
+    p.syncAttachmentContext.phase=IMSyncFocusing;p.syncAttachmentContext.startedAt=NSProcessInfo.processInfo.systemUptime;
+    [p updateObservationSchedule];
+    return p;
+}
+static int CheckExternalKeyBookkeeping(void) {
+    // Directly inject already-filtered external events. No visible/key window or external process is used.
+    NSArray *keys=@[@[@"a",@(kVK_ANSI_A),@YES],@[@"\r",@(kVK_Return),@YES],
+        @[@"\177",@(kVK_Delete),@YES],@[@"\uF702",@(kVK_LeftArrow),@NO]];
+    for (NSNumber *key in @[@YES,@NO]) for (NSArray *entry in keys) {
+        NativeExternalKeyProbe *p=ExternalKeyFixture(key.boolValue);
+        VERIFY(p.syncInFlight);
+        [p handleExternalKeyDownEvent:ExternalFixtureKey(entry[0],[entry[1] unsignedShortValue],NO)];
+        VERIFY(!p.syncInFlight && [p.cancellationReason isEqual:@"CANCELLED_KEY_EVENT"]);
+        VERIFY(p.nativeInputChanged==[entry[2] boolValue]);
+        if (![entry[2] boolValue]) VERIFY(p.refreshDraftContext);
+        if (key.boolValue) {
+            VERIFY(!p.wakeCalls && !p.scheduledPolls && !p.windowChecks && !p.focusChecks);
+            VERIFY(!p.observationScheduler.pollTimer);
+            if ([entry[1] unsignedShortValue]==kVK_Return) VERIFY(p.lastExternalReturnTime>0);
+        } else {
+            VERIFY(p.wakeCalls==1 && p.scheduledPolls>=1);
+            VERIFY(p.windowChecks==([entry[2] boolValue]?1:0) && p.focusChecks==p.windowChecks);
+            VERIFY(p.observationScheduler.pollTimer.isValid);
+        }
+        [p stopMonitoring];[p.privateBoard releaseGlobally];
+    }
+    for (NSArray *entry in @[@[@"\r",@(kVK_Return)],@[@"\t",@(kVK_Tab)],@[@"\e",@(kVK_Escape)]]) {
+        NativeExternalKeyProbe *p=ExternalKeyFixture(YES);
+        p.syncAttachmentContext.phase=IMSyncCommitted;p.syncAttachmentContext.cleaned=YES;
+        p.awaitingNativeMenuSelection=YES;p.sendCloseCooldownUntil=1000;
+        [p handleExternalKeyDownEvent:ExternalFixtureKey(entry[0],[entry[1] unsignedShortValue],NO)];
+        VERIFY(!p.awaitingNativeMenuSelection && !p.sendCloseCooldownUntil && p.nativeInputChanged);
+        VERIFY(!p.wakeCalls && !p.scheduledPolls && !p.windowChecks && !p.focusChecks && !p.pollTimer);
+        [p stopMonitoring];[p.privateBoard releaseGlobally];
+    }
+    NativeExternalKeyProbe *repeated=ExternalKeyFixture(YES);
+    [repeated handleExternalKeyDownEvent:ExternalFixtureKey(@"\r",kVK_Return,YES)];
+    VERIFY(repeated.syncInFlight && !repeated.nativeInputChanged && !repeated.cancellationReason);
+    [repeated handleExternalKeyDownEvent:ExternalFixtureKey(@"a",kVK_ANSI_A,YES)];
+    VERIFY(!repeated.syncInFlight && repeated.nativeInputChanged);
+    VERIFY(!repeated.wakeCalls && !repeated.scheduledPolls && !repeated.windowChecks && !repeated.focusChecks && !repeated.pollTimer);
+    [repeated stopMonitoring];[repeated.privateBoard releaseGlobally];
+    NativeExternalKeyProbe *other=ExternalKeyFixture(YES);other.workspaceFront=R9Front(NO);
+    [other handleExternalKeyDownEvent:ExternalFixtureKey(@"a",kVK_ANSI_A,NO)];
+    VERIFY(other.syncInFlight && !other.nativeInputChanged && !other.cancellationReason);
+    [other stopMonitoring];[other.privateBoard releaseGlobally];
+    puts("External key bookkeeping: stale mirror key cancels sync/tracks edits without AX/wake; non-key routing and narrow Return repeat guard preserved");
+    return 0;
+}
+
+static int CheckRebuiltInputPipeline(NSString *root) {
+    if (CheckExternalKeyBookkeeping()) return 1;
+    IMInputEventJournal *journal=IMInputEventJournal.new;
+    for(NSUInteger i=0;i<80;i++)[journal append:@{@"source":@"mirror_keydown",@"key_class":@"printable",@"is_repeat":@NO,@"text":@"PRIVATE",@"window_title":@"PRIVATE"}];
+    VERIFY(journal.records.count==64);
+    VERIFY([journal.records.firstObject[@"seq"] unsignedIntegerValue]==17);
+    for(NSDictionary *record in journal.records)VERIFY(!record[@"text"] && !record[@"window_title"]);
+    VERIFY(!IMInputEventSanitize(@{@"source":@"PRIVATE",@"key_class":@"PRIVATE",@"seq":@"PRIVATE"}).count);
+    InputMirrorObservationScheduler *scheduler=InputMirrorObservationScheduler.new;
+    __block NSUInteger polls=0;scheduler.performPoll=^(NSString *reason){polls++;};
+    [scheduler updateMode:IMObservationActiveBurst];VERIFY(scheduler.pollTimer.isValid);
+    [scheduler schedulePollAfterDelay:0 reason:@"one"];
+    [scheduler schedulePollAfterDelay:.02 reason:@"two"];
+    [scheduler schedulePollAfterDelay:.03 reason:@"three"];
+    VERIFY(SpinUntil(.05,^BOOL{return polls==1;}));
+    [scheduler updateMode:IMObservationPausedMirrorKey];VERIFY(!scheduler.pollTimer && !scheduler.permitsPolling);
+    [scheduler schedulePollAfterDelay:0 reason:@"ignored"];
+    NSDate *until=[NSDate dateWithTimeIntervalSinceNow:.02];
+    while(until.timeIntervalSinceNow>0)[NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:until];
+    VERIFY(polls==1);[scheduler stop];
+    NSString *path=[root stringByAppendingPathComponent:@"async-snapshot.json"];
+    InputMirrorHistoryStore *store=[[InputMirrorHistoryStore alloc] initWithPath:path];
+    NSString *diagnostic=[root stringByAppendingPathComponent:@"async-diagnostic.json"];
+    for(NSUInteger i=0;i<100;i++){
+        NSMutableDictionary *snapshot=[@{@"generation":@(i),@"values":[NSMutableArray arrayWithObject:@(i)]} mutableCopy];
+        [store enqueueSnapshot:snapshot atPath:diagnostic completion:nil];
+        snapshot[@"generation"]=@999;[snapshot[@"values"] addObject:@999];
+    }
+    InputMirrorHistoryEntry *entry=InputMirrorHistoryEntry.new;entry.identifier=@"entry";entry.text=@"a b";
+    VERIFY([[entry compactHistoryText] isEqual:@"ab"]);entry.text=@"c d";VERIFY([[entry compactHistoryText] isEqual:@"cd"]);
+    entry.updatedAt=NSDate.date.timeIntervalSince1970;entry.createdAt=entry.updatedAt;[store.entries addObject:entry];
+    [store saveAsynchronouslyWithCompletion:nil];[store flushPendingWritesAndWait];
+    NSDictionary *disk=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:diagnostic] options:0 error:NULL];
+    VERIFY([disk[@"generation"] isEqual:@99] && [disk[@"values"] isEqual:@[@99]]);
+    VERIFY(([[NSFileManager.defaultManager attributesOfItemAtPath:diagnostic error:NULL][NSFilePosixPermissions] unsignedIntegerValue]&0777)==0600);
+    InputMirrorHistoryStore *reloaded=[[InputMirrorHistoryStore alloc] initWithPath:path];[reloaded load];VERIFY([reloaded.entries.firstObject.text isEqual:@"c d"]);
+    __weak InputMirrorController *weak;
+    @autoreleasepool {
+        InputMirrorController *owner=[[InputMirrorController alloc] initWithDataDirectory:[root stringByAppendingPathComponent:@"lifecycle-stop"]];
+        owner.textView.string=@"final lifecycle snapshot";owner.hasLocalEditsPendingSync=YES;
+        [owner stop];[owner stop];weak=owner;
+    }
+    VERIFY(weak==nil);
+    @autoreleasepool {
+        InputMirrorController *owner=[[InputMirrorController alloc] initWithDataDirectory:[root stringByAppendingPathComponent:@"lifecycle-direct"]];
+        [owner recordHistoryText:@"already enqueued snapshot" appName:@"fixture" bundleID:@"fixture" wasSent:NO timestamp:0];weak=owner;
+    }
+    VERIFY(weak==nil);
+    InputMirrorTextView *view=[[InputMirrorTextView alloc] initWithFrame:NSMakeRect(0,0,400,300)];
+    NSFont *font=[NSFont systemFontOfSize:15];NSColor *ink=NSColor.labelColor,*accent=NSColor.systemBlueColor,*muted=NSColor.secondaryLabelColor,*code=NSColor.windowBackgroundColor;
+    IMApplyEditorFormatting(view,@"plain paragraph",font,ink,accent,muted,code,NSMakeRange(0,0),NO,YES);
+    __block NSUInteger attributeEdits=0;
+    id observer=[NSNotificationCenter.defaultCenter addObserverForName:NSTextStorageDidProcessEditingNotification object:view.textStorage queue:nil usingBlock:^(NSNotification *note){if(view.textStorage.editedMask & NSTextStorageEditedAttributes)attributeEdits++;}];
+    IMApplyEditorFormatting(view,view.string,font,ink,accent,muted,code,NSMakeRange(0,0),NO,NO);
+    VERIFY(attributeEdits==0);[NSNotificationCenter.defaultCenter removeObserver:observer];
+    for(NSString *text in @[@"1. one\n2. two",@"- bullet\nplain",@"# heading\n**bold** and `code`",@"text 123-456 /tmp/test @alpha $skill",@"  ◦ nested\n> quote"]){
+        IMApplyEditorFormatting(view,text,font,ink,accent,muted,code,NSMakeRange(0,0),NO,YES);
+        view.selectedRange=NSMakeRange(view.string.length,0);[view insertText:@"a" replacementRange:NSMakeRange(NSNotFound,0)];
+        IMApplyEditorFormatting(view,view.string,font,ink,accent,muted,code,view.selectedRange,NO,NO);
+        VERIFY([view.textStorage isEqualToAttributedString:InputMirrorFormatAttributedText(view.string,font,ink,accent,muted,code,NSMakeRange(0,0),NO)]);
+    }
+    puts("Input pipeline: coalesced/paused observation, immutable latest snapshots and flush, lifecycle cleanup, incremental attributes, zero-content diagnostics passed");
+    return 0;
 }
 
 int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
@@ -2262,6 +2634,10 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
         }
         [NSFileManager.defaultManager removeItemAtPath:root error:NULL]; return 0;
     }
+    if ([NSProcessInfo.processInfo.environment[@"TASK_PANEL_MIRROR_SEND_RECOVERY_ONLY"] isEqual:@"1"]) {
+        int status = CheckProductionSubmitScanner() ?: CheckEmptyComposerControls(root);
+        [NSFileManager.defaultManager removeItemAtPath:root error:NULL]; return status;
+    }
     if ([NSProcessInfo.processInfo.environment[@"TASK_PANEL_MIRROR_MU4_ONLY"] isEqual:@"1"]) {
         int status = CheckClipboardMatrix(root);
         [NSFileManager.defaultManager removeItemAtPath:root error:NULL];
@@ -2271,6 +2647,7 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
         int status=CheckR11S1Anchor(root);
         [NSFileManager.defaultManager removeItemAtPath:root error:NULL];return status;
     }
+    if (CheckRebuiltInputPipeline(root)) return 1;
     BOOL recoveryOnly = [NSProcessInfo.processInfo.environment[@"TASK_PANEL_MIRROR_R11_RECOVERY_ONLY"] isEqual:@"1"];
     if (!recoveryOnly && CheckR11S1Anchor(root)) return 1;
     if (CheckR11WriteRecovery() || CheckR11EditorAndHistory(root)) return 1;
@@ -2280,7 +2657,7 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
     }
     if (CheckMirrorReliability(root)) return 1;
     if (CheckAckDiagnostics(root)) return 1;
-    if (CheckVerifiedPlaceholderAcknowledgement(root)) return 1;
+    if (CheckVerifiedPlaceholderAcknowledgement(root) || CheckProductionSubmitScanner() || CheckEmptyComposerControls(root)) return 1;
     if (CheckTxDiagnostics(root)) return 1;
     if (CheckBlockingProfiles(root)) return 1;
     if (CheckProductionDiagnosticParity(root)) return 1;
@@ -2947,6 +3324,7 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
         VERIFY(!p.textView.string.length && !p.unsyncedDrafts.count && p.historyEntries.count == 1);
         VERIFY(p.historyEntries.firstObject.wasSent && !p.historyEntries.firstObject.manualRecoveryOnly);
         VERIFY(p.submissionRequests == 1 && !p.returnKeys);
+        [p.historyStore flushPendingWritesAndWait];
         NativeStoredDraftProbe *restarted = StoredDraftFixture(@"", scope, path);
         restarted.hasLocalEditsPendingSync = NO;
         VERIFY(!ReconcileDraft(restarted, @"", scope, NO));
@@ -2979,10 +3357,11 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
     VERIFY(unacknowledged.sentRecords==1 && unacknowledged.textView.string.length==0 && unacknowledged.submissionRequests==1);
     [unacknowledged.privateBoard releaseGlobally];
     NativeInjectionProbe *disabled=InjectionFixture(@"发送按钮禁用时禁止盲发回车");disabled.submissionResult=IMAXSubmitDisabled;
-    [disabled syncAndSend];VERIFY(SpinUntil(1.5,^BOOL{return !disabled.syncInFlight;}));
-    VERIFY(disabled.submissionRequests==5 && disabled.returnKeys==0 && disabled.dispatchedPresses==0 && disabled.sentRecords==0 && disabled.consumptionChecks==0);
+    [disabled syncAndSend];VERIFY(SpinUntil(3.,^BOOL{return !disabled.syncInFlight;}));
+    VERIFY((disabled.submissionRequests>=2 && disabled.submissionRequests<=21) && disabled.returnKeys==0 && disabled.dispatchedPresses==0 && disabled.sentRecords==0 && disabled.consumptionChecks==0);
     VERIFY([disabled.textView.string isEqualToString:@"发送按钮禁用时禁止盲发回车"] && disabled.unsyncedDrafts.count==1);
     VERIFY(disabled.submissionAttemptTimes.lastObject.doubleValue-disabled.submissionAttemptTimes.firstObject.doubleValue>=0.18);
+    VERIFY(disabled.submissionAttemptTimes.lastObject.doubleValue-disabled.submissionAttemptTimes.firstObject.doubleValue<=1.3);
     VERIFY(!disabled.explicitlyDismissedUntilUserAction);VERIFY(disabled.failurePresentations==1 && !disabled.failureReceivedKeyboard);
     [disabled.privateBoard releaseGlobally];
     NativeInjectionProbe *enabling=InjectionFixture(@"按钮异步启用后只提交一次");
@@ -2991,6 +3370,11 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
     VERIFY(enabling.submissionRequests==4 && enabling.dispatchedPresses==1 && enabling.returnKeys==0 && enabling.sentRecords==1);
     VERIFY(enabling.submissionAttemptTimes.lastObject.doubleValue-enabling.submissionAttemptTimes.firstObject.doubleValue>=0.12);
     [enabling.privateBoard releaseGlobally];
+    NativeInjectionProbe *slowEnable=InjectionFixture(@"发送按钮在原等待上限后启用");
+    slowEnable.submissionResults=@[@(IMAXSubmitDisabled),@(IMAXSubmitDisabled),@(IMAXSubmitDisabled),@(IMAXSubmitDisabled),@(IMAXSubmitDisabled),@(IMAXSubmitDisabled),@(IMAXSubmitDispatched)];
+    [slowEnable syncAndSend];VERIFY(SpinUntil(2.,^BOOL{return !slowEnable.syncInFlight;}));
+    VERIFY(slowEnable.submissionRequests==7 && slowEnable.dispatchedPresses==1 && slowEnable.returnKeys==0 && slowEnable.pasteKeys==1 && slowEnable.sentRecords==1);
+    [slowEnable.privateBoard releaseGlobally];
     NativeInjectionProbe *notDispatched=InjectionFixture(@"明确未投递时仅回退一次回车");notDispatched.submissionResult=IMAXSubmitNotDispatched;
     [notDispatched syncAndSend];VERIFY(SpinUntil(1.5,^BOOL{return !notDispatched.syncInFlight;}));
     VERIFY(notDispatched.submissionRequests==1 && notDispatched.dispatchedPresses==0 && notDispatched.returnKeys==1 && notDispatched.sentRecords==1);
@@ -3316,6 +3700,7 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
     VERIFY(persistentWeak.textView.string.length==0 && persistentWeak.hasUnreadArchivedDraft);
     VERIFY(persistentWeak.historyEntries.count==1 && [persistentWeak.historyEntries.firstObject.text isEqualToString:@"弱会话重建必须完整保存的未发正文 🐱"]);
     VERIFY(!persistentWeak.historyEntries.firstObject.wasSent && persistentWeak.historyEntries.firstObject.scopeKey.length==0 && [persistentWeak.historyEntries.firstObject.scopeStrength isEqualToString:@"weak"]);
+    [persistentWeak.historyStore flushPendingWritesAndWait];
     InputMirrorHistoryStore *weakDisk=[[InputMirrorHistoryStore alloc] initWithPath:weakHistoryPath];[weakDisk load];
     VERIFY(weakDisk.entries.count==1 && [weakDisk.entries.firstObject.text isEqualToString:persistentWeak.historyEntries.firstObject.text]);
     [persistentWeak.privateBoard releaseGlobally];
@@ -3326,6 +3711,7 @@ int RunMirrorDomainTests(BOOL bench) { @autoreleasepool {
     VERIFY(persistentStrong.historyEntries.count==1 && [persistentStrong.historyEntries.firstObject.scopeKey isEqualToString:strongA]);
     NSString *persistedStrongID=[persistentStrong.historyEntries.firstObject.identifier copy];
     [persistentStrong.privateBoard releaseGlobally];
+    [persistentStrong.historyStore flushPendingWritesAndWait];
     NativeStoredDraftProbe *restartedStrong=StoredDraftFixture(@"",strongA,strongHistoryPath);
     restartedStrong.targetPID=543210;restartedStrong.hasLocalEditsPendingSync=NO;
     VERIFY(!ReconcileDraft(restartedStrong,@"",strongA,NO));

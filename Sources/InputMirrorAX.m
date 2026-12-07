@@ -381,6 +381,7 @@ NSString *IMAxReadTextValueEx(AXUIElementRef element,
     id value = IMAxCopyAttribute(element, kAXValueAttribute);
     if ([value isKindOfClass:NSString.class]) {
         NSString *str = (NSString *)value;
+        if ([str isEqualToString:@"\n"] && (!hasSel || (sel.location == 0 && sel.length == 0))) return @"";
         if (InputMirrorIsPlaceholderText(str, placeholder, desc, title, sel)) return @"";
         if (str.length > 0) {
             if ([str rangeOfString:@"\uFFFC"].location != NSNotFound && outUsedStructuredList) {
@@ -403,6 +404,7 @@ NSString *IMAxReadTextValueEx(AXUIElementRef element,
                     id bridged = CFBridgingRelease(outStr);
                     if ([bridged isKindOfClass:NSString.class]) {
                         NSString *s = (NSString *)bridged;
+                        if ([s isEqualToString:@"\n"] && (!hasSel || (sel.location == 0 && sel.length == 0))) return @"";
                         if (InputMirrorIsPlaceholderText(s, placeholder, desc, title, sel)) return @"";
                         if ([s rangeOfString:@"\uFFFC"].location != NSNotFound && outUsedStructuredList) {
                             *outUsedStructuredList = YES;
@@ -415,6 +417,7 @@ NSString *IMAxReadTextValueEx(AXUIElementRef element,
     }
     if ([value isKindOfClass:NSString.class]) {
         NSString *str = (NSString *)value;
+        if ([str isEqualToString:@"\n"] && (!hasSel || (sel.location == 0 && sel.length == 0))) return @"";
         if (InputMirrorIsPlaceholderText(str, placeholder, desc, title, sel)) return @"";
         return IMReplaceObjectReplacementWithChipLabels(str, element);
     }
@@ -695,7 +698,9 @@ static AXUIElementRef IMAXCopyFocusedTargetInputInWorkspace(pid_t pid, AXUIEleme
             id window=IMAXWindowForElement(candidate);
             if(!window || !CFEqual((__bridge CFTypeRef)window,(__bridge CFTypeRef)expectedWindow))return NULL;
             if (expectedContextKey.length) {
-                if (CFEqual(candidate, expectedElement)) {
+                if (CFEqual(candidate, expectedElement) ||
+                    IMAXIsWithinInput(candidate, expectedElement) ||
+                    IMAXIsWithinInput(expectedElement, candidate)) {
                     if (IMDraftScopeStrengthForKey(expectedContextKey) != IMDraftScopeWeak &&
                         ![IMAXDraftContextKeyInWorkspace(pid, candidate, workspace) isEqual:expectedContextKey]) return NULL;
                     return (AXUIElementRef)CFRetain(candidate);
@@ -1073,6 +1078,16 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
 @implementation IMAXSubmissionEmptyState
 @end
 @implementation IMAXSubmissionReader
+- (BOOL)isSubmitElement:(id)element { return IMAXIsElement(element); }
+- (BOOL)submitWindowMatches:(id)window pid:(pid_t)pid { return IMAXTargetWindowMatches(pid, window); }
+- (BOOL)submitInputIsFocused:(id)element pid:(pid_t)pid { return IMAXTargetInputIsFocused(pid, (__bridge AXUIElementRef)element); }
+- (NSArray *)submitActionsForElement:(id)element error:(AXError *)error {
+    CFArrayRef actions = NULL;
+    AXError status = AXUIElementCopyActionNames((__bridge AXUIElementRef)element, &actions);
+    if (error) *error = status;
+    return CFBridgingRelease(actions);
+}
+- (AXError)performSubmitPress:(id)element { return AXUIElementPerformAction((__bridge AXUIElementRef)element, kAXPressAction); }
 - (id)attribute:(CFStringRef)attribute ofElement:(id)element error:(AXError *)error {
     return IMAxCopyAttributeEx((__bridge AXUIElementRef)element, attribute, error);
 }
@@ -1261,11 +1276,17 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
         if (state.consumed) {
             // A submit acknowledgement may recognize rendered placeholder text even
             // when Electron reports its length. Skipping a clear before a write
-            // needs independent evidence that no user characters will be appended to.
+            // needs independent evidence (zero count, Codex empty paragraph LF, or
+            // an explicit AXPlaceholderValue match) that no user characters will be appended to.
+            BOOL codexEmptyLF = self.codexComposer && [value isEqual:@"\n"] &&
+                (!count || [count isEqual:@0] || [count isEqual:@1]);
             BOOL emptyCount = !value.length || [count isEqual:@0];
-            if (emptyCount && ![self hasBlockingContent:element state:state error:&status] && IMAxErrorIsAllowedMissing(status)) {
-                text = value ?: @"";
-                if (placeholder) *placeholder = text.length != 0;
+            BOOL explicitPlaceholder = state.rawPlaceholder.length > 0 && state.acceptedPlaceholder.length > 0;
+            if ((emptyCount || codexEmptyLF || explicitPlaceholder) &&
+                ![self hasBlockingContent:element state:state error:&status] &&
+                IMAxErrorIsAllowedMissing(status)) {
+                text = codexEmptyLF ? @"" : (value ?: @"");
+                if (placeholder) *placeholder = !codexEmptyLF && text.length != 0;
             }
         } else if (value.length && (!count || count.integerValue > 0)) {
             // Keep U+FFFC from the editor. Only confirmed chip positions may match it.
@@ -1310,7 +1331,17 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
     AXError status = state.axError;
     BOOL blocked = !element || !state.consumed;
     BOOL origin = NO, nonzero = NO;
-    if (!blocked) IMAXPlaceholderSelection(self, element, &status, &origin, &nonzero);
+    if (!blocked) {
+        AXError selErr = kAXErrorSuccess;
+        IMAXPlaceholderSelection(self, element, &selErr, &origin, &nonzero);
+        if (selErr == kAXErrorFailure) {
+            // Unfocused Chromium/Electron composers can report kAXErrorFailure or {-1,0} for AXSelectedTextRange.
+            // Treat selection as unavailable/nonzero so placeholder-only child proofs stay conservative without failing an empty root.
+            nonzero = YES;
+        } else {
+            IMSubmissionMergeError(&status, selErr);
+        }
+    }
     NSMutableArray *queue = element ? [NSMutableArray arrayWithObject:@{@"node": element, @"path": @[element], @"marker": @NO}] : NSMutableArray.new;
     NSMutableArray<NSArray *> *textLeafPaths = NSMutableArray.new;
     NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 0.08;
@@ -1330,16 +1361,66 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
         [queue removeLastObject];
         id node = frame[@"node"];
         NSString *role = IMSubmissionString(self, node, kAXRoleAttribute, &status);
-        if (node != element && [@[@"AXList", @"AXLink", @"AXButton", @"AXImage", @"AXToken"] containsObject:role]) {
+        // Electron can expose composer controls below an empty text area. A button
+        // role alone is not text residue. Only known toolbar controls under a
+        // verified empty root qualify; unknown content and IO errors still block.
+        NSString *controlLabel = [role isEqual:@"AXButton"] ? nil : frame[@"controlLabel"];
+        if (node != element && self.codexComposer && [role isEqual:@"AXButton"] &&
+            state.consumed) {
+            NSString *label = IMSubmissionString(self, node, kAXTitleAttribute, &status);
+            if (!label.length) label = IMSubmissionString(self, node, kAXDescriptionAttribute, &status);
+            NSString *identifier = IMSubmissionString(self, node, kAXIdentifierAttribute, &status);
+            id classes = IMSubmissionRead(self, node, CFSTR("AXDOMClassList"), &status);
+            if (classes && ![classes isKindOfClass:NSArray.class]) IMSubmissionMergeError(&status, kAXErrorFailure);
+            NSMutableString *metadata = [NSMutableString stringWithFormat:@"%@ %@", identifier ?: @"", label ?: @""];
+            for (id item in [classes isKindOfClass:NSArray.class] ? classes : @[]) {
+                if (![item isKindOfClass:NSString.class]) { IMSubmissionMergeError(&status, kAXErrorFailure); break; }
+                [metadata appendFormat:@" %@", item];
+            }
+            NSString *lower = metadata.lowercaseString;
+            BOOL chip = NO;
+            for (NSString *marker in @[@"mention", @"chip", @"token", @"attachment-preview", @"attachment-chip", @"file-preview", @"remove file", @"删除附件", @"移除附件"])
+                if ([lower containsString:marker]) chip = YES;
+            BOOL payload = [self.submittedControlLabels containsObject:label ?: @""];
+            // Only semantic toolbar controls qualify. Unknown buttons can be native
+            // chips or extensionless attachments and remain content until proven otherwise.
+            NSString *name = IMTrimWhitespaceAndNBSP(label).lowercaseString;
+            BOOL action = [@[@"send", @"send message", @"submit", @"发送", @"发送消息", @"傳送", @"傳送訊息", @"提交",
+                @"queue", @"排队", @"加入队列", @"steer", @"引导", @"stop", @"stop generating", @"停止", @"停止生成",
+                @"dictate", @"start dictation", @"voice input", @"语音输入", @"听写"] containsObject:name] ||
+                IMAXSubmitButtonKindForMetadata(nil, identifier, [classes isKindOfClass:NSArray.class] ? [classes componentsJoinedByString:@" "] : @"") > 0;
+            BOOL namedFile = [@[@"png", @"jpg", @"jpeg", @"gif", @"webp", @"heic", @"bmp", @"tif", @"tiff", @"svg",
+                @"pdf", @"txt", @"md", @"csv", @"json", @"xml", @"html", @"zip", @"mov", @"mp4", @"mp3", @"wav", @"m4a",
+                @"doc", @"docx", @"xls", @"xlsx", @"ppt", @"pptx"] containsObject:name.pathExtension];
+            BOOL setting = [IMRegex(@"^(?:gpt|o[134]|claude|gemini|deepseek)(?:[- ][a-z0-9]+(?:\\.[0-9]+)*)*$") firstMatchInString:name ?: @"" options:0 range:NSMakeRange(0,name.length)] != nil ||
+                [@[@"low", @"medium", @"high", @"extra high", @"minimal", @"低", @"中", @"高", @"极高"] containsObject:name];
+            if (IMAxErrorIsAllowedMissing(status) && (action || setting) && !namedFile && !chip && !payload) controlLabel = label;
+        }
+        if (node != element && [@[@"AXList", @"AXLink", @"AXButton", @"AXImage", @"AXToken"] containsObject:role] &&
+            !([role isEqual:@"AXButton"] && controlLabel.length)) {
             self.ackDiagnostic[@"blocking_reason"] = @{@"AXList": @"role_list", @"AXLink": @"role_link", @"AXButton": @"role_button", @"AXImage": @"role_image", @"AXToken": @"role_token"}[role];
             blocked = YES;
             break;
         }
-        BOOL ownMarker = IMAXPlaceholderDOM(self, node, &status);
+        AXError domErr = kAXErrorSuccess;
+        BOOL ownMarker = IMAXPlaceholderDOM(self, node, &domErr);
+        if (domErr != kAXErrorFailure) IMSubmissionMergeError(&status, domErr);
         BOOL chainMarker = [frame[@"marker"] boolValue] || ownMarker;
         if (node != element) {
-            NSString *value = IMSubmissionString(self, node, kAXValueAttribute, &status);
-            if ([value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+            AXError valErr = kAXErrorSuccess;
+            id rawChildVal = [self attribute:kAXValueAttribute ofElement:node error:&valErr];
+            NSString *value = nil;
+            BOOL textRole = [@[@"AXStaticText", @"AXTextArea", @"AXTextField", @"AXComboBox", @"AXSearchField"] containsObject:role ?: @""];
+            if (IMAxErrorIsAllowedMissing(valErr)) {
+                if ([rawChildVal isKindOfClass:NSString.class]) value = rawChildVal;
+                else if ([rawChildVal isKindOfClass:NSAttributedString.class]) value = [(NSAttributedString *)rawChildVal string];
+                else if (rawChildVal && textRole) IMSubmissionMergeError(&status, kAXErrorFailure);
+            } else if (!(valErr == kAXErrorFailure && !textRole)) {
+                IMSubmissionMergeError(&status, valErr);
+            }
+            if (!IMAxErrorIsAllowedMissing(status)) break;
+            if ([value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length &&
+                !(controlLabel.length && [value isEqual:controlLabel])) {
                 BOOL samePlaceholder = state.acceptedPlaceholder.length && ([value isEqual:state.acceptedPlaceholder] ||
                     [IMNormalizePlaceholderCandidate(value) isEqual:IMNormalizePlaceholderCandidate(state.acceptedPlaceholder)]);
                 BOOL emptyRoot = [state.rawValue isKindOfClass:NSString.class] && (![state.rawValue length] || (self.codexComposer && [state.rawValue isEqual:@"\n"]));
@@ -1370,7 +1451,7 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
             self.ackDiagnostic[@"blocking_reason"] = @"budget_96";
             break;
         }
-        for (id child in children) [queue addObject:@{@"node": child, @"path": [frame[@"path"] arrayByAddingObject:child], @"marker": @(chainMarker)}];
+        for (id child in children) [queue addObject:@{@"node": child, @"path": [frame[@"path"] arrayByAddingObject:child], @"marker": @(chainMarker), @"controlLabel": controlLabel ?: @""}];
     }
     BOOL result = blocked || !IMAxErrorIsAllowedMissing(status);
     if (!IMAxErrorIsAllowedMissing(status) && [self.ackDiagnostic[@"blocking_reason"] isEqual:@"none"]) self.ackDiagnostic[@"blocking_reason"] = @"ax_error";
@@ -1615,109 +1696,195 @@ IMAXSubmitResult IMAXSubmitResultForAXError(AXError error) {
     }
 }
 
-static void IMAXCollectComposerButtons(AXUIElementRef node, AXUIElementRef input, CGRect inputFrame,
-    NSUInteger depth, NSUInteger *budget, NSUInteger *inputCount, BOOL *truncated, BOOL *sawStop, NSMutableArray *buttons, NSTimeInterval deadline) {
+BOOL IMAXComposerComboIsEditable(id editable, id selection) {
+    if ([editable isKindOfClass:NSNumber.class]) return [editable boolValue];
+    if (!selection || CFGetTypeID((__bridge CFTypeRef)selection) != AXValueGetTypeID() ||
+        AXValueGetType((__bridge AXValueRef)selection) != kAXValueCFRangeType) return NO;
+    CFRange range = CFRangeMake(-1, 0);
+    return AXValueGetValue((__bridge AXValueRef)selection, kAXValueCFRangeType, &range) && range.location >= 0 && range.length >= 0;
+}
+
+// All AX transport stays in the reader. Fixtures replace IO, never the scanner.
+static BOOL IMAXSubmitFrame(id node, IMAXSubmissionReader *reader, CGRect *frame, AXError *error) {
+    id position = IMSubmissionRead(reader,node,kAXPositionAttribute,error);
+    id size = IMSubmissionRead(reader,node,kAXSizeAttribute,error);
+    if (!position || !size || !IMAxErrorIsAllowedMissing(*error) ||
+        CFGetTypeID((__bridge CFTypeRef)position) != AXValueGetTypeID() ||
+        CFGetTypeID((__bridge CFTypeRef)size) != AXValueGetTypeID()) return NO;
+    CGPoint point=CGPointZero; CGSize dimensions=CGSizeZero;
+    if (!AXValueGetValue((__bridge AXValueRef)position,kAXValueCGPointType,&point) ||
+        !AXValueGetValue((__bridge AXValueRef)size,kAXValueCGSizeType,&dimensions) ||
+        !isfinite(point.x) || !isfinite(point.y) || !isfinite(dimensions.width) || !isfinite(dimensions.height) ||
+        dimensions.width<=0 || dimensions.height<=0) return NO;
+    if(frame)*frame=(CGRect){point,dimensions}; return YES;
+}
+static NSString *IMAXSubmitIdentifier(id node,IMAXSubmissionReader *reader,AXError *error) {
+    NSString *value=IMSubmissionString(reader,node,kAXIdentifierAttribute,error);
+    return value.length ? value : IMSubmissionString(reader,node,CFSTR("AXDOMIdentifier"),error);
+}
+static NSString *IMAXSubmitClasses(id node,IMAXSubmissionReader *reader,AXError *error) {
+    id classes=IMSubmissionRead(reader,node,CFSTR("AXDOMClassList"),error);
+    if(!classes)return @"";
+    if(![classes isKindOfClass:NSArray.class]){IMSubmissionMergeError(error,kAXErrorFailure);return @"";}
+    for(id value in classes)if(![value isKindOfClass:NSString.class]){IMSubmissionMergeError(error,kAXErrorFailure);return @"";}
+    return [classes componentsJoinedByString:@" "];
+}
+static void IMAXCollectComposerButtons(id node,id input,CGRect inputFrame,IMAXSubmissionReader *reader,
+    NSUInteger depth,BOOL insideInput,NSUInteger *budget,NSUInteger *inputs,BOOL *truncated,BOOL *sawStop,
+    NSMutableArray *buttons,NSTimeInterval deadline,AXError *error) {
+    if(!node || depth>7 || !*budget || NSProcessInfo.processInfo.systemUptime>=deadline){*truncated=YES;return;}
+    (*budget)--;
+    NSString *role=IMSubmissionString(reader,node,kAXRoleAttribute,error);
+    if(!IMAxErrorIsAllowedMissing(*error)){*truncated=YES;return;}
+    if([@[@"AXWindow",@"AXWebArea",@"AXDialog",@"AXMenu"] containsObject:role ?: @""])return;
+    BOOL combo=NO;
+    if([role isEqual:@"AXComboBox"]){
+        id editable=IMSubmissionRead(reader,node,CFSTR("AXEditable"),error);
+        id selection=[editable isKindOfClass:NSNumber.class] ? nil : IMSubmissionRead(reader,node,kAXSelectedTextRangeAttribute,error);
+        if(!IMAxErrorIsAllowedMissing(*error)){*truncated=YES;return;}
+        combo=IMAXComposerComboIsEditable(editable,selection);
+    }
+    if([node isEqual:input]) {
+        (*inputs)++;insideInput=YES;
+        // Some Electron versions put their toolbar inside the text area's AX
+        // subtree. Count this editor once, while still visiting its controls.
+    } else if(([role isEqual:@"AXTextArea"] && !insideInput) || [role isEqual:@"AXTextField"] || combo) {
+        CGRect frame=CGRectZero;
+        if(IMAXSubmitFrame(node,reader,&frame,error))(*inputs)++;
+        if(!IMAxErrorIsAllowedMissing(*error))*truncated=YES;
+        return;
+    }
+    if([role isEqual:@"AXButton"]){
+        NSString *name=IMSubmissionString(reader,node,kAXTitleAttribute,error);
+        if(!name.length)name=IMSubmissionString(reader,node,kAXDescriptionAttribute,error);
+        if(!name.length)name=IMSubmissionString(reader,node,kAXHelpAttribute,error);
+        if([@[@"stop",@"stop generating",@"停止",@"停止生成"] containsObject:name.lowercaseString ?: @""])*sawStop=YES;
+        NSString *identifier=IMAXSubmitIdentifier(node,reader,error), *classes=IMAXSubmitClasses(node,reader,error);
+        NSString *metadata=[NSString stringWithFormat:@"%@ %@",identifier ?: @"",classes ?: @""].lowercaseString;
+        BOOL chip=[metadata containsString:@"mention"] || [metadata containsString:@"chip"] || [metadata containsString:@"token"];
+        NSInteger kind=chip ? 0 : IMAXSubmitButtonKindForMetadata(name,identifier,classes);
+        CGRect frame=CGRectZero;
+        if(kind && IMAXSubmitFrame(node,reader,&frame,error) && CGRectGetWidth(frame)<=180 && CGRectGetHeight(frame)<=90 &&
+            CGRectGetMidX(frame)>=CGRectGetMinX(inputFrame)-80 && CGRectGetMidX(frame)<=CGRectGetMaxX(inputFrame)+80 &&
+            CGRectGetMidY(frame)>=CGRectGetMinY(inputFrame)-90 && CGRectGetMidY(frame)<=CGRectGetMaxY(inputFrame)+150)
+            [buttons addObject:@{@"element":node,@"kind":@(kind)}];
+        if(!IMAxErrorIsAllowedMissing(*error))*truncated=YES;
+        return;
+    }
+    id children=IMSubmissionRead(reader,node,kAXChildrenAttribute,error);
+    if((children && ![children isKindOfClass:NSArray.class]) || !IMAxErrorIsAllowedMissing(*error) || [children count]>*budget){*truncated=YES;return;}
+    for(id child in children){
+        if(*inputs>1 || *truncated)return;
+        if(![reader isSubmitElement:child]){*truncated=YES;return;}
+        IMAXCollectComposerButtons(child,input,inputFrame,reader,depth+1,insideInput,budget,inputs,truncated,sawStop,buttons,deadline,error);
+    }
+}
+IMAXSubmitResult IMAXPressSubmitButtonUsingReader(pid_t pid,id input,id window,IMAXSubmissionReader *reader,NSMutableDictionary *diagnostic) {
+    diagnostic[@"ax_button_count"]=@0;diagnostic[@"ax_button_enabled"]=@NO;diagnostic[@"submit_fallback_reason"]=@"none";
+    NSTimeInterval deadline=NSProcessInfo.processInfo.systemUptime+0.25;
+    if(pid<=0 || !input || !window || ![reader submitWindowMatches:window pid:pid] || ![reader submitInputIsFocused:input pid:pid])return IMAXSubmitUnavailable;
+    AXError error=kAXErrorSuccess;CGRect inputFrame=CGRectZero;
+    if(!IMAXSubmitFrame(input,reader,&inputFrame,&error)){diagnostic[@"submit_fallback_reason"]=@"frame_invalid";return IMAXSubmitUnavailable;}
+    id scope=IMSubmissionRead(reader,input,kAXParentAttribute,&error);BOOL sawStop=NO;
+    for(NSUInteger level=0;[reader isSubmitElement:scope] && level<7;level++){
+        if(!IMAxErrorIsAllowedMissing(error) || NSProcessInfo.processInfo.systemUptime>=deadline)return IMAXSubmitUnavailable;
+        NSString *role=IMSubmissionString(reader,scope,kAXRoleAttribute,&error);
+        if([@[@"AXWebArea",@"AXWindow",@"AXApplication"] containsObject:role ?: @""])break;
+        CGRect frame=CGRectZero;BOOL hasFrame=IMAXSubmitFrame(scope,reader,&frame,&error);
+        if(hasFrame && (CGRectGetHeight(frame)>CGRectGetHeight(inputFrame)+320 || CGRectGetWidth(frame)>CGRectGetWidth(inputFrame)+420)){
+            diagnostic[@"submit_fallback_reason"]=@"scope_oversized";return IMAXSubmitUnavailable;
+        }
+        BOOL composer=[IMAXSubmitClasses(scope,reader,&error).lowercaseString containsString:@"composer"] ||
+            [IMAXSubmitIdentifier(scope,reader,&error).lowercaseString containsString:@"composer"];
+        if(!IMAxErrorIsAllowedMissing(error))return IMAXSubmitUnavailable;
+        if(!hasFrame && !composer){scope=IMSubmissionRead(reader,scope,kAXParentAttribute,&error);continue;}
+        NSUInteger budget=160,inputs=0;BOOL truncated=NO;NSMutableArray *buttons=NSMutableArray.new;
+        IMAXCollectComposerButtons(scope,input,inputFrame,reader,0,NO,&budget,&inputs,&truncated,&sawStop,buttons,deadline,&error);
+        if(inputs>1 || truncated || !IMAxErrorIsAllowedMissing(error)){
+            diagnostic[@"submit_fallback_reason"]=@"multiple_inputs_or_truncated";return IMAXSubmitNotDispatched;
+        }
+        diagnostic[@"ax_button_count"]=@(buttons.count);
+        NSInteger chosen=IMAXPreferredSubmitButtonIndex([buttons valueForKey:@"kind"]);
+        if(inputs==1 && chosen!=NSNotFound){
+            id button=buttons[(NSUInteger)chosen][@"element"];
+            id enabled=IMSubmissionRead(reader,button,kAXEnabledAttribute,&error);
+            diagnostic[@"ax_button_enabled"]=[enabled isKindOfClass:NSNumber.class] ? enabled : @NO;
+            diagnostic[@"submit_route"]=[buttons[(NSUInteger)chosen][@"kind"] integerValue]==2 ? @"axpress-queue" : @"axpress-primary";
+            if(!IMAxErrorIsAllowedMissing(error) || ![enabled isKindOfClass:NSNumber.class])return IMAXSubmitUnavailable;
+            if(![enabled boolValue]){diagnostic[@"submit_fallback_reason"]=@"button_disabled";return IMAXSubmitDisabled;}
+            AXError actionError=kAXErrorSuccess;NSArray *actions=[reader submitActionsForElement:button error:&actionError];
+            if(actionError!=kAXErrorSuccess || ![actions containsObject:(__bridge NSString *)kAXPressAction]){
+                diagnostic[@"submit_fallback_reason"]=@"not_pressable";return IMAXSubmitUnavailable;
+            }
+            if(NSProcessInfo.processInfo.systemUptime>=deadline || ![reader submitWindowMatches:window pid:pid] || ![reader submitInputIsFocused:input pid:pid])return IMAXSubmitUnavailable;
+            return IMAXSubmitResultForAXError([reader performSubmitPress:button]);
+        }
+        scope=IMSubmissionRead(reader,scope,kAXParentAttribute,&error);
+    }
+    diagnostic[@"submit_fallback_reason"]=sawStop ? @"stop_only_present" : @"no_matching_button";return IMAXSubmitUnavailable;
+}
+IMAXSubmitResult IMAXPressSubmitButtonDetailed(pid_t pid,AXUIElementRef input,id window,NSMutableDictionary *diagnostic) {
+    return IMAXPressSubmitButtonUsingReader(pid,(__bridge id)input,window,IMAXSubmissionReader.new,diagnostic);
+}
+
+static void IMAXCollectComposerAttachmentNodes(AXUIElementRef node, AXUIElementRef input, NSUInteger depth,
+    NSUInteger *budget, NSUInteger *inputCount, NSUInteger *mediaNodes, BOOL *truncated, NSTimeInterval deadline) {
     if (!node || depth > 7 || *budget == 0 || NSProcessInfo.processInfo.systemUptime >= deadline) { *truncated = YES; return; }
     (*budget)--;
     NSString *role = IMAXStringAttribute(node, kAXRoleAttribute);
     if ([role isEqualToString:@"AXWindow"] || [role isEqualToString:@"AXWebArea"] ||
         [role isEqualToString:@"AXDialog"] || [role isEqualToString:@"AXMenu"]) return;
-    if (CFEqual(node, input) || [role isEqualToString:@"AXTextArea"] || [role isEqualToString:@"AXTextField"] || [role isEqualToString:@"AXComboBox"]) {
+    // Select-only model/effort comboboxes are composer controls, not sibling editors.
+    BOOL comboEditor = [role isEqual:@"AXComboBox"] && IMAXComposerComboIsEditable(
+        IMAxCopyAttribute(node, CFSTR("AXEditable")), IMAxCopyAttribute(node, kAXSelectedTextRangeAttribute));
+    if (CFEqual(node, input) || [role isEqualToString:@"AXTextArea"] || [role isEqualToString:@"AXTextField"] || comboEditor) {
         CGRect frame = CGRectZero;
         if (CFEqual(node, input) || IMAXReadFrame(node, &frame)) (*inputCount)++;
         return;
     }
-    if ([role isEqualToString:@"AXButton"]) {
-        NSString *name = IMAXStringAttribute(node, kAXTitleAttribute);
-        if (!name.length) name = IMAXStringAttribute(node, kAXDescriptionAttribute);
-        if (!name.length) name = IMAXStringAttribute(node, kAXHelpAttribute);
-        CGRect frame = CGRectZero;
-        if ([@[@"stop", @"stop generating", @"停止", @"停止生成"] containsObject:name.lowercaseString ?: @""]) *sawStop = YES;
-        NSInteger kind=IMAXSubmitButtonKindForMetadata(name,IMAXElementIdentifier(node),IMAXDOMClasses(node));
-        if (kind && IMAXReadFrame(node, &frame) &&
-            CGRectGetWidth(frame) <= 180 && CGRectGetHeight(frame) <= 90 &&
-            CGRectGetMidX(frame) >= CGRectGetMinX(inputFrame) - 80 && CGRectGetMidX(frame) <= CGRectGetMaxX(inputFrame) + 80 &&
-            CGRectGetMidY(frame) >= CGRectGetMinY(inputFrame) - 90 && CGRectGetMidY(frame) <= CGRectGetMaxY(inputFrame) + 150)
-            [buttons addObject:@{@"element":(__bridge id)node,@"kind":@(kind)}];
-        return;
+    if ([role isEqualToString:@"AXImage"] || [role isEqualToString:@"AXButton"] ||
+        [role isEqualToString:@"AXStaticText"] || [role isEqualToString:@"AXLink"] ||
+        [role isEqualToString:@"AXToken"]) {
+        (*mediaNodes)++;
     }
     id children = IMAxCopyAttribute(node, kAXChildrenAttribute);
     if (![children isKindOfClass:NSArray.class]) return;
     if ([children count] > *budget) { *truncated = YES; return; }
     for (id child in children) {
         if (*inputCount > 1) return;
-        if (IMAXIsElement(child)) IMAXCollectComposerButtons((__bridge AXUIElementRef)child, input, inputFrame, depth + 1, budget, inputCount, truncated, sawStop, buttons, deadline);
+        if (IMAXIsElement(child)) {
+            IMAXCollectComposerAttachmentNodes((__bridge AXUIElementRef)child, input, depth + 1, budget, inputCount, mediaNodes, truncated, deadline);
+        }
     }
 }
 
-IMAXSubmitResult IMAXPressSubmitButtonDetailed(pid_t pid, AXUIElementRef expectedElement, id expectedWindow, NSMutableDictionary *diagnostic) {
-    diagnostic[@"ax_button_count"]=@0;diagnostic[@"ax_button_enabled"]=@NO;
-    diagnostic[@"submit_fallback_reason"] = @"none";
-    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 0.25;
-    if (pid <= 0 || !expectedElement || !expectedWindow || !IMAXTargetWindowMatches(pid, expectedWindow) ||
-        !IMAXTargetInputIsFocused(pid, expectedElement)) return IMAXSubmitUnavailable;
+NSInteger IMAXComposerAttachmentNodeCount(AXUIElementRef expectedElement) {
+    if (!expectedElement) return -1;
     CGRect inputFrame = CGRectZero;
-    if (!IMAXReadFrame(expectedElement, &inputFrame)) {
-        diagnostic[@"submit_fallback_reason"] = @"frame_invalid";
-        return IMAXSubmitUnavailable;
-    }
+    if (!IMAXReadFrame(expectedElement, &inputFrame)) return -1;
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 0.12;
     id scope = IMAxCopyAttribute(expectedElement, kAXParentAttribute);
-    BOOL sawStop = NO;
-    NSUInteger budget = 160;
+    NSInteger bestCount = -1;
     for (NSUInteger level = 0; IMAXIsElement(scope) && level < 7; level++) {
-        if (NSProcessInfo.processInfo.systemUptime >= deadline) return IMAXSubmitUnavailable;
+        if (NSProcessInfo.processInfo.systemUptime >= deadline) break;
         AXUIElementRef root = (__bridge AXUIElementRef)scope;
         NSString *role = IMAXStringAttribute(root, kAXRoleAttribute);
         if ([role isEqualToString:@"AXWebArea"] || [role isEqualToString:@"AXWindow"] || [role isEqualToString:@"AXApplication"]) break;
         CGRect scopeFrame = CGRectZero;
         BOOL hasScopeFrame = IMAXReadFrame(root, &scopeFrame);
-        // Do not expand from a compact composer into its surrounding transcript or another chat pane.
         if (hasScopeFrame && (CGRectGetHeight(scopeFrame) > CGRectGetHeight(inputFrame) + 320 ||
-            CGRectGetWidth(scopeFrame) > CGRectGetWidth(inputFrame) + 420)) {
-            diagnostic[@"submit_fallback_reason"] = @"scope_oversized";
-            return IMAXSubmitUnavailable;
-        }
+            CGRectGetWidth(scopeFrame) > CGRectGetWidth(inputFrame) + 420)) break;
         BOOL composerClass = [IMAXDOMClasses(root).lowercaseString containsString:@"composer"] ||
             [IMAXElementIdentifier(root).lowercaseString containsString:@"composer"];
         if (!hasScopeFrame && !composerClass) { scope = IMAxCopyAttribute(root, kAXParentAttribute); continue; }
-        NSUInteger inputs = 0; BOOL truncated = NO;
-        NSMutableArray *buttons = NSMutableArray.new;
-        IMAXCollectComposerButtons(root, expectedElement, inputFrame, 0, &budget, &inputs, &truncated, &sawStop, buttons, deadline);
-        // Never expand into a sibling composer or choose between two possible submit controls.
-        if (inputs > 1 || truncated) {
-            diagnostic[@"submit_fallback_reason"] = @"multiple_inputs_or_truncated";
-            return IMAXSubmitNotDispatched;
-        }
-        diagnostic[@"ax_button_count"]=@(buttons.count);
-        NSInteger chosen=IMAXPreferredSubmitButtonIndex([buttons valueForKey:@"kind"]);
-        if (inputs == 1 && chosen != NSNotFound) {
-            AXUIElementRef button = (__bridge AXUIElementRef)buttons[(NSUInteger)chosen][@"element"];
-            id enabled = IMAxCopyAttribute(button, kAXEnabledAttribute);
-            diagnostic[@"ax_button_enabled"]=[enabled isKindOfClass:NSNumber.class] ? enabled:@NO;
-            diagnostic[@"submit_route"]=[buttons[(NSUInteger)chosen][@"kind"] integerValue]==2 ? @"axpress-queue":@"axpress-primary";
-            if ([enabled isKindOfClass:NSNumber.class] && ![enabled boolValue]) {
-                diagnostic[@"submit_fallback_reason"] = @"button_disabled";
-                return IMAXSubmitDisabled;
-            }
-            if (![enabled isKindOfClass:NSNumber.class]) return IMAXSubmitUnavailable;
-            CFArrayRef actions = NULL;
-            BOOL pressable = AXUIElementCopyActionNames(button, &actions) == kAXErrorSuccess && actions &&
-                CFArrayContainsValue(actions, CFRangeMake(0, CFArrayGetCount(actions)), kAXPressAction);
-            if (actions) CFRelease(actions);
-            if (!pressable) {
-                diagnostic[@"submit_fallback_reason"] = @"not_pressable";
-                return IMAXSubmitUnavailable;
-            }
-            if (NSProcessInfo.processInfo.systemUptime >= deadline) return IMAXSubmitUnavailable;
-            if (!IMAXTargetWindowMatches(pid, expectedWindow) || !IMAXTargetInputIsFocused(pid, expectedElement)) return IMAXSubmitUnavailable;
-            AXError result = AXUIElementPerformAction(button, kAXPressAction);
-            // A timeout can happen after delivery. The caller must check consumption instead of submitting twice.
-            return IMAXSubmitResultForAXError(result);
-        }
+        NSUInteger budget = 140, inputs = 0, mediaNodes = 0;
+        BOOL truncated = NO;
+        IMAXCollectComposerAttachmentNodes(root, expectedElement, 0, &budget, &inputs, &mediaNodes, &truncated, deadline);
+        if (inputs > 1 || truncated) break;
+        if (inputs == 1) bestCount = (NSInteger)mediaNodes;
         scope = IMAxCopyAttribute(root, kAXParentAttribute);
     }
-    diagnostic[@"submit_fallback_reason"] = sawStop ? @"stop_only_present" : @"no_matching_button";
-    return IMAXSubmitUnavailable;
+    return bestCount;
 }
 
 BOOL IMAXPressEditMenuItemDetailed(pid_t pid, AXUIElementRef input, id window, BOOL paste, BOOL *attempted) {

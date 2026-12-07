@@ -9,6 +9,9 @@ FOUNDATION_EXPORT const NSUInteger kMirrorHistoryMaxEntries;
 - (instancetype)initWithPath:(NSString *)path;
 - (void)load;
 - (BOOL)save;
+- (void)saveAsynchronouslyWithCompletion:(void (^)(NSError *error))completion;
+- (void)enqueueSnapshot:(NSDictionary *)snapshot atPath:(NSString *)path completion:(void (^)(NSError *error))completion;
+- (void)flushPendingWritesAndWait;
 - (BOOL)deduplicateHistoryEntriesInPlace;
 - (NSUInteger)pruneWithReferenceTime:(NSTimeInterval)reference;
 @end

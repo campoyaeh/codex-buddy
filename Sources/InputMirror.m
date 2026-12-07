@@ -2,6 +2,8 @@
 #import "InputMirrorTheme.h"
 #import "InputMirrorHistoryStore.h"
 #import "InputMirrorCandidates.h"
+#import "InputMirrorEditor.h"
+#import "InputMirrorObservationScheduler.h"
 #include <unistd.h>
 #include <stdio.h>
 static NSString *IMTrimMeaningfulInputText(NSString *raw);
@@ -256,22 +258,7 @@ static InputMirrorAttachment * _Nullable IMCreateAttachmentFromClipboardImage(NS
     return IMCreateAttachmentFromFileURL([NSURL fileURLWithPath:fullPath], YES);
 }
 
-static NSArray<NSURL *> *IMExtractDroppedOrPastedFileURLs(NSPasteboard *pb) {
-    if (!pb) return @[];
-    NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[NSURL.class]
-                                               options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-    if (!urls.count) return @[];
-    NSMutableArray<NSURL *> *valid = [NSMutableArray arrayWithCapacity:urls.count];
-    for (NSURL *u in urls) {
-        BOOL isDir = NO;
-        if (u.isFileURL && [NSFileManager.defaultManager fileExistsAtPath:u.path isDirectory:&isDir] && !isDir) {
-            [valid addObject:u];
-        }
-    }
-    return valid;
-}
 
-// Draw only the editor's stationery. All mouse events continue to the real controls.
 @interface InputMirrorEditorChrome : NSView
 @property(nonatomic) InputMirrorStyle style;
 @end
@@ -759,833 +746,6 @@ static NSString *IMCompactHistoryPreviewText(NSString *raw) {
 
 @end
 
-#pragma mark - Smart List Editing Helpers
-
-typedef NS_ENUM(NSInteger, IMListLineKind) {
-    IMListLineKindNone = 0,
-    IMListLineKindUnordered,
-    IMListLineKindOrdered,
-    IMListLineKindTask,
-};
-
-@interface IMParsedListLine : NSObject
-@property(nonatomic) IMListLineKind kind;
-@property(nonatomic, copy) NSString *indent;
-@property(nonatomic, copy) NSString *marker;
-@property(nonatomic, copy) NSString *taskBox;
-@property(nonatomic) NSInteger orderedNumber;
-@property(nonatomic) NSUInteger prefixLength;
-@property(nonatomic, copy) NSString *body;
-@end
-
-@implementation IMParsedListLine
-@end
-
-static IMParsedListLine *IMParseListLine(NSString *line) {
-    IMParsedListLine *info = [[IMParsedListLine alloc] init];
-    info.kind = IMListLineKindNone;
-    info.indent = @"";
-    info.marker = @"";
-    info.taskBox = @"";
-    info.body = line ?: @"";
-    if (!line.length) return info;
-
-    NSRange all = NSMakeRange(0, line.length);
-    NSRegularExpression *taskRe = IMRegex(@"^([ \\t\\u00A0\\u3000]*)([-*+•◦▪▫●○■□‣⁃·–—])([ \\t\\u00A0\\u3000]+)(\\[[ xX]\\])([ \\t\\u00A0\\u3000]+)");
-    NSRegularExpression *ulRe = IMRegex(@"^([ \\t\\u00A0\\u3000]*)([-*+•◦▪▫●○■□‣⁃·–—])([ \\t\\u00A0\\u3000]+)");
-    NSRegularExpression *olRe = IMRegex(@"^([ \\t\\u00A0\\u3000]*)(\\d+)([.)、])([ \\t\\u00A0\\u3000]+)");
-
-    NSTextCheckingResult *m = nil;
-    if ((m = [taskRe firstMatchInString:line options:0 range:all])) {
-        info.kind = IMListLineKindTask;
-        info.indent = [line substringWithRange:[m rangeAtIndex:1]];
-        info.marker = [line substringWithRange:[m rangeAtIndex:2]];
-        info.taskBox = [line substringWithRange:[m rangeAtIndex:4]];
-        info.prefixLength = NSMaxRange(m.range);
-        info.body = [line substringFromIndex:info.prefixLength];
-    } else if ((m = [ulRe firstMatchInString:line options:0 range:all])) {
-        info.kind = IMListLineKindUnordered;
-        info.indent = [line substringWithRange:[m rangeAtIndex:1]];
-        info.marker = [line substringWithRange:[m rangeAtIndex:2]];
-        info.prefixLength = NSMaxRange(m.range);
-        info.body = [line substringFromIndex:info.prefixLength];
-    } else if ((m = [olRe firstMatchInString:line options:0 range:all])) {
-        info.kind = IMListLineKindOrdered;
-        info.indent = [line substringWithRange:[m rangeAtIndex:1]];
-        info.orderedNumber = [[line substringWithRange:[m rangeAtIndex:2]] integerValue];
-        info.marker = [line substringWithRange:[m rangeAtIndex:3]];
-        info.prefixLength = NSMaxRange(m.range);
-        info.body = [line substringFromIndex:info.prefixLength];
-    }
-    return info;
-}
-
-static BOOL IMIsUnicodeCycleBullet(NSString *marker) {
-    return [marker isEqualToString:@"•"] ||
-           [marker isEqualToString:@"◦"] ||
-           [marker isEqualToString:@"▪"];
-}
-
-static NSString *IMBulletForLevel(NSString *originalMarker, NSUInteger level) {
-    if (!IMIsUnicodeCycleBullet(originalMarker)) return originalMarker;
-    if (level == 0) return @"•";
-    if (level == 1) return @"◦";
-    return @"▪";
-}
-
-static NSString *IMOutdentOneLevel(NSString *indent) {
-    if (!indent.length) return @"";
-    unichar last = [indent characterAtIndex:indent.length - 1];
-    if (last == '\t' || last == 0x3000) {
-        return [indent substringToIndex:indent.length - 1];
-    }
-    if (indent.length >= 2) {
-        unichar prev = [indent characterAtIndex:indent.length - 2];
-        if (prev == ' ' || prev == 0x00A0) {
-            return [indent substringToIndex:indent.length - 2];
-        }
-    }
-    return [indent substringToIndex:indent.length - 1];
-}
-
-static NSInteger IMNextOrderedNumberBeforeLine(NSString *text, NSUInteger lineStart, NSUInteger targetIndentCols) {
-    NSUInteger pos = lineStart;
-    while (pos > 0) {
-        NSRange prevLineRange = [text lineRangeForRange:NSMakeRange(pos - 1, 0)];
-        NSUInteger contentLen = prevLineRange.length;
-        while (contentLen > 0) {
-            unichar ch = [text characterAtIndex:prevLineRange.location + contentLen - 1];
-            if (ch == '\n' || ch == '\r') contentLen--;
-            else break;
-        }
-        NSString *prevLine = [text substringWithRange:NSMakeRange(prevLineRange.location, contentLen)];
-        IMParsedListLine *prev = IMParseListLine(prevLine);
-        if (prev.kind == IMListLineKindNone) break;
-        NSUInteger prevCols = IMIndentColumns(prev.indent);
-        if (prevCols == targetIndentCols && prev.kind == IMListLineKindOrdered) {
-            return prev.orderedNumber + 1;
-        }
-        if (prevCols < targetIndentCols) {
-            return 1;
-        }
-        if (prevLineRange.location == 0) break;
-        pos = prevLineRange.location;
-    }
-    return 1;
-}
-
-static NSString *IMBuildListPrefix(IMParsedListLine *info, NSString *newIndent, NSInteger orderedNumOverride, BOOL resetTaskUnchecked) {
-    NSUInteger level = IMListNestingLevel(newIndent);
-    switch (info.kind) {
-        case IMListLineKindUnordered: {
-            NSString *bullet = IMBulletForLevel(info.marker, level);
-            return [NSString stringWithFormat:@"%@%@ ", newIndent, bullet];
-        }
-        case IMListLineKindTask: {
-            NSString *bullet = IMBulletForLevel(info.marker, level);
-            NSString *box = resetTaskUnchecked ? @"[ ]" : (info.taskBox.length ? info.taskBox : @"[ ]");
-            return [NSString stringWithFormat:@"%@%@ %@ ", newIndent, bullet, box];
-        }
-        case IMListLineKindOrdered: {
-            NSInteger num = orderedNumOverride > 0 ? orderedNumOverride : MAX(1, info.orderedNumber);
-            return [NSString stringWithFormat:@"%@%ld%@ ", newIndent, (long)num, info.marker];
-        }
-        default:
-            return newIndent;
-    }
-}
-
-#pragma mark - InputMirrorTextView
-
-// AX reports whole strings. Accept one contiguous insertion and prefer the
-// reported caret when repeated characters make its position ambiguous.
-static NSUInteger IMInsertionEnd(NSString *old, NSString *text, NSRange selection) {
-    if (text.length <= old.length) return NSNotFound;
-    NSUInteger added = text.length - old.length;
-    NSUInteger common = 0;
-    while (common < old.length && [old characterAtIndex:common] == [text characterAtIndex:common]) common++;
-    NSUInteger start = common;
-    if (!selection.length && selection.location >= added && selection.location - added <= common) {
-        NSUInteger hint = selection.location - added;
-        if ([[old substringFromIndex:hint] isEqualToString:[text substringFromIndex:selection.location]]) return selection.location;
-    }
-    return [[old substringFromIndex:start] isEqualToString:[text substringFromIndex:start + added]] ? start + added : NSNotFound;
-}
-
-// A transient, non-interactive view in the text document's flipped coordinates.
-@interface IMTypingOverlay : NSView
-@property InputMirrorStyle style;
-@property NSRect caret;
-@property CFTimeInterval started;
-@property CGFloat duration;
-@property (strong) NSTimer *frameTimer;
-@end
-
-@implementation IMTypingOverlay
-- (BOOL)isFlipped { return YES; }
-- (NSView *)hitTest:(NSPoint)point { return nil; }
-- (void)drawRect:(NSRect)dirtyRect {
-    CGFloat progress = (CACurrentMediaTime() - self.started) / self.duration;
-    if (self.style == InputMirrorStylePrinter) DrawInputMirrorPrinterMotion(self.bounds, self.caret, progress);
-    else DrawInputMirrorWritingMotion(self.bounds, self.caret, progress);
-}
-- (void)cancel {
-    [self.frameTimer invalidate];
-    self.frameTimer = nil;
-    [self removeFromSuperview];
-}
-- (void)startAtCaret:(NSRect)caret inView:(NSView *)document style:(InputMirrorStyle)style {
-    NSRect region = NSIntersectionRect(document.visibleRect, NSInsetRect(caret, -42, -18));
-    if (NSIsEmptyRect(region)) { [self cancel]; return; }
-    self.frame = region;
-    self.caret = NSOffsetRect(caret, -NSMinX(region), -NSMinY(region));
-    self.style = style;
-    self.duration = style == InputMirrorStylePrinter ? 0.21 : 0.31;
-    self.started = CACurrentMediaTime();
-    if (!self.superview) [document addSubview:self];
-    self.needsDisplay = YES;
-    if (self.frameTimer) return;
-    __weak IMTypingOverlay *weakSelf = self;
-    self.frameTimer = [NSTimer timerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) {
-        IMTypingOverlay *view = weakSelf;
-        if (!view) { [timer invalidate]; return; }
-        if (!view.window.visible || CACurrentMediaTime() - view.started >= view.duration ||
-            NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) [view cancel];
-        else view.needsDisplay = YES;
-    }];
-    [NSRunLoop.mainRunLoop addTimer:self.frameTimer forMode:NSRunLoopCommonModes];
-}
-- (void)dealloc { [_frameTimer invalidate]; }
-@end
-
-@interface InputMirrorTextView ()
-@property(nonatomic) BOOL performingMirrorPaste;
-@property(nonatomic, copy) void (^onUserClipboardWrite)(void);
-@property(nonatomic) BOOL committingComposition;
-@property(nonatomic) NSTimeInterval lastPasteKeyTime;
-@property(nonatomic, copy) BOOL (^onRecoverUnverified)(void);
-@property InputMirrorStyle motionStyle;
-@property (strong) IMTypingOverlay *typingOverlay;
-
-- (void)applyUndoableReplacementInRange:(NSRange)range withString:(NSString *)replacement newSelection:(NSRange)newSel;
-@end
-
-@implementation InputMirrorTextView
-- (void)copy:(id)sender {
-    if (self.selectedRange.length && self.onUserClipboardWrite) self.onUserClipboardWrite();
-    [super copy:sender];
-}
-- (void)cut:(id)sender {
-    if (self.selectedRange.length && self.onUserClipboardWrite) self.onUserClipboardWrite();
-    [super cut:sender];
-}
-
-- (NSRect)mirrorCaretRectAtIndex:(NSUInteger)charIdx {
-    NSLayoutManager *lm = self.layoutManager;
-    NSTextContainer *tc = self.textContainer;
-    if (!lm || !tc || charIdx > self.string.length) return NSZeroRect;
-
-    [lm ensureLayoutForTextContainer:tc];
-    NSUInteger textLen = self.string.length;
-    NSRect caretRect = NSZeroRect;
-    NSPoint origin = self.textContainerOrigin;
-    CGFloat defaultLineH = MAX(20.0, [lm defaultLineHeightForFont:self.font ?: [NSFont systemFontOfSize:kMirrorBodyFontSize]]);
-
-    if (textLen == 0) {
-        caretRect = NSMakeRect(origin.x + 2.0, origin.y + 1.0, 2.2, defaultLineH);
-    } else if (charIdx >= textLen) {
-        NSRect extra = lm.extraLineFragmentRect;
-        if (!NSIsEmptyRect(extra)) {
-            caretRect = NSMakeRect(origin.x + extra.origin.x, origin.y + extra.origin.y + 1.0, 2.2, MIN(defaultLineH + 2.0, MAX(18.0, extra.size.height - 2.0)));
-        } else {
-            NSUInteger glyphIdx = [lm glyphIndexForCharacterAtIndex:textLen - 1];
-            NSRect lineUsed = [lm lineFragmentUsedRectForGlyphAtIndex:glyphIdx effectiveRange:NULL];
-            NSRect glyphRect = [lm boundingRectForGlyphRange:NSMakeRange(glyphIdx, 1) inTextContainer:tc];
-            CGFloat caretX = MAX(NSMaxX(glyphRect), NSMaxX(lineUsed));
-            CGFloat caretH = MIN(defaultLineH + 2.0, MAX(18.0, lineUsed.size.height - 4.0));
-            caretRect = NSMakeRect(origin.x + caretX, origin.y + lineUsed.origin.y + 1.0, 2.2, caretH);
-        }
-    } else {
-        NSUInteger glyphIdx = [lm glyphIndexForCharacterAtIndex:charIdx];
-        NSRect lineUsed = [lm lineFragmentUsedRectForGlyphAtIndex:glyphIdx effectiveRange:NULL];
-        NSRect glyphRect = [lm boundingRectForGlyphRange:NSMakeRange(glyphIdx, 1) inTextContainer:tc];
-        CGFloat caretH = MIN(defaultLineH + 2.0, MAX(18.0, lineUsed.size.height - 4.0));
-        caretRect = NSMakeRect(origin.x + glyphRect.origin.x, origin.y + lineUsed.origin.y + 1.0, 2.2, caretH);
-    }
-
-    return caretRect;
-}
-
-- (BOOL)typingMotionEnabled {
-    return (self.motionStyle == InputMirrorStylePrinter || self.motionStyle == InputMirrorStyleKraft)
-        && self.window.visible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-}
-
-- (void)playTypingMotionAtIndex:(NSUInteger)index {
-    if (![self typingMotionEnabled] || self.hasMarkedText || index > self.string.length) return;
-    NSRect caret = [self mirrorCaretRectAtIndex:index];
-    if (!NSIntersectsRect(self.visibleRect, caret)) return;
-    if (!self.typingOverlay) self.typingOverlay = [IMTypingOverlay new];
-    [self.typingOverlay startAtCaret:caret inView:self style:self.motionStyle];
-}
-
-- (void)setFrameSize:(NSSize)size {
-    if (!NSEqualSizes(size, self.frame.size)) [self.typingOverlay cancel];
-    [super setFrameSize:size];
-}
-
-- (BOOL)needsPanelToBecomeKey { return YES; }
-
-- (BOOL)showingMirrorPlaceholder {
-    return self.string.length == 0 && !self.hasMarkedText && self.mirrorPlaceholder.length > 0;
-}
-
-- (void)applyUndoableReplacementInRange:(NSRange)range withString:(NSString *)replacement newSelection:(NSRange)newSel {
-    if (![self shouldChangeTextInRange:range replacementString:replacement]) return;
-    [self.textStorage replaceCharactersInRange:range withString:replacement];
-    [self didChangeText];
-    NSUInteger maxLen = self.string.length;
-    if (newSel.location > maxLen) newSel.location = maxLen;
-    if (NSMaxRange(newSel) > maxLen) newSel.length = maxLen - newSel.location;
-    [self setSelectedRange:newSel];
-}
-
-- (NSRange)contentRangeForLineAtIndex:(NSUInteger)index {
-    NSString *text = self.string ?: @"";
-    NSUInteger safeIdx = MIN(index, text.length);
-    NSRange lineRange = [text lineRangeForRange:NSMakeRange(safeIdx, 0)];
-    NSUInteger contentLen = lineRange.length;
-    while (contentLen > 0) {
-        unichar ch = [text characterAtIndex:lineRange.location + contentLen - 1];
-        if (ch == '\n' || ch == '\r') contentLen--;
-        else break;
-    }
-    return NSMakeRange(lineRange.location, contentLen);
-}
-
-- (BOOL)handleSmartListNewline {
-    NSRange sel = self.selectedRange;
-    if (sel.length > 0) return NO;
-    NSString *text = self.string ?: @"";
-    NSRange contentRange = [self contentRangeForLineAtIndex:sel.location];
-    NSString *line = [text substringWithRange:contentRange];
-    IMParsedListLine *info = IMParseListLine(line);
-    if (info.kind == IMListLineKindNone) return NO;
-
-    NSUInteger col = sel.location - contentRange.location;
-    if (col < info.prefixLength) return NO;
-
-    NSString *trimmedBody = IMTrimWhitespaceAndNBSP(info.body);
-    if (trimmedBody.length == 0) {
-        // Empty list item: outdent one level if nested, or exit list if already top-level
-        if (info.indent.length > 0) {
-            NSString *newIndent = IMOutdentOneLevel(info.indent);
-            NSInteger nextNum = (info.kind == IMListLineKindOrdered)
-                ? IMNextOrderedNumberBeforeLine(text, contentRange.location, IMIndentColumns(newIndent))
-                : 0;
-            NSString *newPrefix = IMBuildListPrefix(info, newIndent, nextNum, YES);
-            [self applyUndoableReplacementInRange:contentRange
-                                       withString:newPrefix
-                                     newSelection:NSMakeRange(contentRange.location + newPrefix.length, 0)];
-        } else {
-            [self applyUndoableReplacementInRange:contentRange
-                                       withString:@""
-                                     newSelection:NSMakeRange(contentRange.location, 0)];
-        }
-        return YES;
-    }
-
-    // Non-empty list item: continue list on next line with matching level/marker (and incremented number for ordered lists)
-    NSInteger nextNum = (info.kind == IMListLineKindOrdered) ? (info.orderedNumber + 1) : 0;
-    NSString *nextPrefix = IMBuildListPrefix(info, info.indent, nextNum, YES);
-    NSString *insertion = [@"\n" stringByAppendingString:nextPrefix];
-    [self applyUndoableReplacementInRange:sel
-                               withString:insertion
-                             newSelection:NSMakeRange(sel.location + insertion.length, 0)];
-    return YES;
-}
-
-- (BOOL)handleSmartListIndent:(BOOL)isOutdent {
-    NSString *text = self.string ?: @"";
-    NSRange sel = self.selectedRange;
-    NSRange effectiveSel = sel;
-    if (effectiveSel.length > 0 && NSMaxRange(effectiveSel) > 0 &&
-        [text characterAtIndex:NSMaxRange(effectiveSel) - 1] == '\n') {
-        effectiveSel.length -= 1;
-    }
-    NSRange blockRange = [text lineRangeForRange:effectiveSel];
-    NSUInteger blockEnd = NSMaxRange(blockRange);
-
-    // Collect line content ranges in blockRange
-    NSMutableArray<NSValue *> *lineRanges = [NSMutableArray array];
-    BOOL hasListLine = NO;
-    BOOL hasIndentedLine = NO;
-    NSUInteger pos = blockRange.location;
-    while (pos < blockEnd || (pos == blockEnd && blockRange.length == 0)) {
-        NSRange lr = [text lineRangeForRange:NSMakeRange(pos, 0)];
-        NSUInteger cLen = lr.length;
-        while (cLen > 0) {
-            unichar ch = [text characterAtIndex:lr.location + cLen - 1];
-            if (ch == '\n' || ch == '\r') cLen--;
-            else break;
-        }
-        NSRange cr = NSMakeRange(lr.location, cLen);
-        [lineRanges addObject:[NSValue valueWithRange:cr]];
-        NSString *line = [text substringWithRange:cr];
-        IMParsedListLine *info = IMParseListLine(line);
-        if (info.kind != IMListLineKindNone) hasListLine = YES;
-        if (info.indent.length > 0) hasIndentedLine = YES;
-        pos = NSMaxRange(lr);
-        if (lr.length == 0) break;
-    }
-
-    if (!hasListLine && !(isOutdent && hasIndentedLine)) return NO;
-
-    NSMutableString *rebuilt = [NSMutableString string];
-    NSInteger selStartDelta = 0;
-    NSInteger selEndDelta = 0;
-    NSUInteger origSelStart = sel.location;
-    NSUInteger origSelEnd = NSMaxRange(sel);
-
-    NSUInteger cursor = blockRange.location;
-    for (NSUInteger i = 0; i < lineRanges.count; i++) {
-        NSRange cr = lineRanges[i].rangeValue;
-        NSString *line = [text substringWithRange:cr];
-        IMParsedListLine *info = IMParseListLine(line);
-        NSString *newLine = line;
-        NSInteger linePrefixDelta = 0;
-
-        if (info.kind != IMListLineKindNone) {
-            if (!isOutdent) {
-                if (IMIndentColumns(info.indent) < 12) {
-                    NSString *newIndent = [info.indent stringByAppendingString:@"  "];
-                    NSInteger nextNum = (info.kind == IMListLineKindOrdered)
-                        ? IMNextOrderedNumberBeforeLine(text, cr.location, IMIndentColumns(newIndent))
-                        : 0;
-                    NSString *newPrefix = IMBuildListPrefix(info, newIndent, nextNum, NO);
-                    newLine = [newPrefix stringByAppendingString:info.body];
-                    linePrefixDelta = (NSInteger)newPrefix.length - (NSInteger)info.prefixLength;
-                }
-            } else if (info.indent.length > 0) {
-                NSString *newIndent = IMOutdentOneLevel(info.indent);
-                NSInteger nextNum = (info.kind == IMListLineKindOrdered)
-                    ? IMNextOrderedNumberBeforeLine(text, cr.location, IMIndentColumns(newIndent))
-                    : 0;
-                NSString *newPrefix = IMBuildListPrefix(info, newIndent, nextNum, NO);
-                newLine = [newPrefix stringByAppendingString:info.body];
-                linePrefixDelta = (NSInteger)newPrefix.length - (NSInteger)info.prefixLength;
-            }
-        } else if (!isOutdent && lineRanges.count > 1 && line.length > 0) {
-            newLine = [@"  " stringByAppendingString:line];
-            linePrefixDelta = 2;
-        } else if (isOutdent && line.length > 0) {
-            unichar first = [line characterAtIndex:0];
-            if (first == '\t' || first == 0x3000) {
-                newLine = [line substringFromIndex:1];
-                linePrefixDelta = -1;
-            } else if (first == ' ' || first == 0x00A0) {
-                NSUInteger remove = (line.length >= 2 && ([line characterAtIndex:1] == ' ' || [line characterAtIndex:1] == 0x00A0)) ? 2 : 1;
-                newLine = [line substringFromIndex:remove];
-                linePrefixDelta = -(NSInteger)remove;
-            }
-        }
-
-        if (origSelStart >= cr.location) {
-            if (origSelStart <= NSMaxRange(cr)) {
-                selStartDelta += linePrefixDelta;
-            } else {
-                selStartDelta += linePrefixDelta;
-            }
-        }
-        if (origSelEnd >= cr.location) {
-            selEndDelta += linePrefixDelta;
-        }
-
-        [rebuilt appendString:newLine];
-        // Append original line ending (\n or \r\n) if present inside blockRange
-        NSUInteger lineContentEnd = NSMaxRange(cr);
-        NSUInteger nextLineStart = (i + 1 < lineRanges.count) ? lineRanges[i + 1].rangeValue.location : blockEnd;
-        if (nextLineStart > lineContentEnd) {
-            [rebuilt appendString:[text substringWithRange:NSMakeRange(lineContentEnd, nextLineStart - lineContentEnd)]];
-        }
-        cursor = nextLineStart;
-    }
-    (void)cursor;
-
-    NSInteger newStart = MAX((NSInteger)blockRange.location, (NSInteger)origSelStart + selStartDelta);
-    NSInteger newEnd = MAX(newStart, (NSInteger)origSelEnd + selEndDelta);
-    NSRange nextSel = NSMakeRange((NSUInteger)newStart, (NSUInteger)(newEnd - newStart));
-    if (![rebuilt isEqualToString:[text substringWithRange:blockRange]]) {
-        [self applyUndoableReplacementInRange:blockRange withString:rebuilt newSelection:nextSel];
-    }
-    return YES;
-}
-
-- (BOOL)handleSmartListBackspace {
-    NSRange sel = self.selectedRange;
-    if (sel.length > 0) return NO;
-    NSString *text = self.string ?: @"";
-    NSRange contentRange = [self contentRangeForLineAtIndex:sel.location];
-    NSString *line = [text substringWithRange:contentRange];
-    IMParsedListLine *info = IMParseListLine(line);
-    if (info.kind == IMListLineKindNone) return NO;
-
-    NSUInteger col = sel.location - contentRange.location;
-    if (col != info.prefixLength) return NO;
-
-    NSRange prefixRange = NSMakeRange(contentRange.location, info.prefixLength);
-    if (info.indent.length > 0) {
-        // Outdent back to previous list level (preserving any body text after the cursor)
-        NSString *newIndent = IMOutdentOneLevel(info.indent);
-        NSInteger nextNum = (info.kind == IMListLineKindOrdered)
-            ? IMNextOrderedNumberBeforeLine(text, contentRange.location, IMIndentColumns(newIndent))
-            : 0;
-        NSString *newPrefix = IMBuildListPrefix(info, newIndent, nextNum, NO);
-        [self applyUndoableReplacementInRange:prefixRange
-                                   withString:newPrefix
-                                 newSelection:NSMakeRange(contentRange.location + newPrefix.length, 0)];
-    } else {
-        // Top-level list item: remove list prefix to exit list (preserving any body text)
-        [self applyUndoableReplacementInRange:prefixRange
-                                   withString:@""
-                                 newSelection:NSMakeRange(contentRange.location, 0)];
-    }
-    return YES;
-}
-
-// Accessory apps have no Edit menu, so explicitly handle standard Cmd+A/C/V/X/Z/Shift+Z, Cmd+U attach & Cmd+/ shortcuts!
-- (void)paste:(id)sender {
-    if (self.performingMirrorPaste) return;
-    self.performingMirrorPaste = YES;
-    @try {
-        [self pasteMirrorSelection:sender];
-    } @finally {
-        self.performingMirrorPaste = NO;
-    }
-}
-
-- (void)pasteMirrorSelection:(id)sender {
-    NSPasteboard *pb = NSPasteboard.generalPasteboard;
-    NSArray<NSURL *> *fileURLs = IMExtractDroppedOrPastedFileURLs(pb);
-    if (fileURLs.count > 0 && self.onPasteFileURLs && self.onPasteFileURLs(fileURLs)) {
-        return;
-    }
-    NSString *plainText = [pb stringForType:NSPasteboardTypeString];
-    if (plainText.length == 0 && [NSImage canInitWithPasteboard:pb] && self.onPasteImage) {
-        NSImage *img = [[NSImage alloc] initWithPasteboard:pb];
-        if (img && self.onPasteImage(img)) {
-            return;
-        }
-    }
-    NSString *before = [self typingMotionEnabled] ? [self.string copy] : nil;
-    [super paste:sender];
-    if (before && !self.typingOverlay.frameTimer) {
-        NSUInteger end = IMInsertionEnd(before, self.string, self.selectedRange);
-        if (end != NSNotFound) [self playTypingMotionAtIndex:end];
-    }
-}
-
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    NSPasteboard *pb = [sender draggingPasteboard];
-    BOOL canAccept = (IMExtractDroppedOrPastedFileURLs(pb).count > 0) || [NSImage canInitWithPasteboard:pb];
-    if (canAccept) {
-        if (self.onDragHoverChanged) self.onDragHoverChanged(YES);
-        return NSDragOperationCopy;
-    }
-    return [super draggingEntered:sender];
-}
-
-- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
-    NSPasteboard *pb = [sender draggingPasteboard];
-    if (IMExtractDroppedOrPastedFileURLs(pb).count > 0 || [NSImage canInitWithPasteboard:pb]) {
-        return NSDragOperationCopy;
-    }
-    return [super draggingUpdated:sender];
-}
-
-- (void)draggingExited:(id<NSDraggingInfo>)sender {
-    if (self.onDragHoverChanged) self.onDragHoverChanged(NO);
-    [super draggingExited:sender];
-}
-
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    if (self.onDragHoverChanged) self.onDragHoverChanged(NO);
-    NSPasteboard *pb = [sender draggingPasteboard];
-    NSArray<NSURL *> *urls = IMExtractDroppedOrPastedFileURLs(pb);
-    if (urls.count > 0 && self.onPasteFileURLs && self.onPasteFileURLs(urls)) {
-        return YES;
-    }
-    if ([NSImage canInitWithPasteboard:pb] && self.onPasteImage) {
-        NSImage *img = [[NSImage alloc] initWithPasteboard:pb];
-        if (img && self.onPasteImage(img)) {
-            return YES;
-        }
-    }
-    return [super performDragOperation:sender];
-}
-
-static BOOL IMInvokeShortcut(void (^callback)(void)) {
-    if (!callback) return NO;
-    callback();
-    return YES;
-}
-
-- (BOOL)performKeyEquivalent:(NSEvent *)event {
-    if (event.type == NSEventTypeKeyDown) {
-        NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-        BOOL cmdOnly = (mods == NSEventModifierFlagCommand);
-        BOOL cmdShift = (mods == (NSEventModifierFlagCommand | NSEventModifierFlagShift));
-        NSString *key = event.charactersIgnoringModifiers.lowercaseString;
-        if (cmdOnly) {
-            if ([key isEqualToString:@"a"]) {
-                [self selectAll:nil];
-                return YES;
-            }
-            if ([key isEqualToString:@"c"]) {
-                if (self.onSkillMenuKeyDown && self.onSkillMenuKeyDown(event)) return YES;
-                [self copy:nil];
-                return YES;
-            }
-            if ((event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter) &&
-                !self.hasMarkedText && self.onRecoverUnverified && !event.isARepeat && self.onRecoverUnverified()) return YES;
-            if ([key isEqualToString:@"v"]) {
-                NSTimeInterval elapsed = event.timestamp - self.lastPasteKeyTime;
-                self.lastPasteKeyTime = event.timestamp;
-                if (event.isARepeat && elapsed >= 0 && elapsed <= 0.30) return YES;
-                [self paste:nil];
-                return YES;
-            }
-            if ([key isEqualToString:@"x"]) {
-                [self cut:nil];
-                return YES;
-            }
-            if (([key isEqualToString:@"u"]) && IMInvokeShortcut(self.onOpenAttachmentPickerShortcut)) return YES;
-            if (([key isEqualToString:@"y"]) && IMInvokeShortcut(self.onToggleHistoryShortcut)) return YES;
-            if ([key isEqualToString:@"z"]) {
-                if (self.undoManager.canUndo) [self.undoManager undo];
-                return YES;
-            }
-            if (([key isEqualToString:@"/"] || event.keyCode == kVK_ANSI_Slash) && IMInvokeShortcut(self.onNativeSlashHandoffShortcut)) return YES;
-            if (([key isEqualToString:@"@"]) && IMInvokeShortcut(self.onNativeMentionHandoffShortcut)) return YES;
-        } else if (cmdShift) {
-            if ([key isEqualToString:@"z"]) {
-                if (self.undoManager.canRedo) [self.undoManager redo];
-                return YES;
-            }
-            if (([key isEqualToString:@"a"]) && IMInvokeShortcut(self.onOpenAttachmentPickerShortcut)) return YES;
-            if (([key isEqualToString:@"h"]) && IMInvokeShortcut(self.onToggleHistoryShortcut)) return YES;
-            if (([key isEqualToString:@"2"] || [key isEqualToString:@"@"] || event.keyCode == kVK_ANSI_2) && IMInvokeShortcut(self.onNativeMentionHandoffShortcut)) return YES;
-        }
-    }
-    return [super performKeyEquivalent:event];
-}
-
-- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
-
-- (NSMenu *)menuForEvent:(NSEvent *)event {
-    NSMenu *base = [super menuForEvent:event];
-    if (self.onBuildHistoryContextMenu) {
-        NSMenu *customized = self.onBuildHistoryContextMenu(base);
-        if (customized) return customized;
-    }
-    return base;
-}
-
-- (void)mouseDown:(NSEvent *)event {
-    if (self.window && !self.window.isKeyWindow) {
-        [self.window makeKeyAndOrderFront:nil];
-        [self.window makeFirstResponder:self];
-    }
-    [super mouseDown:event];
-}
-
-- (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange {
-    [self.typingOverlay cancel];
-    [super setMarkedText:string selectedRange:selectedRange replacementRange:replacementRange];
-    if (self.onCompositionChanged) self.onCompositionChanged();
-}
-
-- (void)unmarkText {
-    [super unmarkText];
-    if (self.onCompositionChanged) self.onCompositionChanged();
-}
-
-- (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
-    BOOL animate = [self typingMotionEnabled];
-    NSUInteger before = self.string.length;
-    NSRange replaced = replacementRange;
-    if (animate && replaced.location == NSNotFound) replaced = self.hasMarkedText ? self.markedRange : self.selectedRange;
-    NSString *inserted = [string isKindOfClass:NSAttributedString.class] ? [string string] : string;
-    self.committingComposition = self.hasMarkedText || inserted.length > 1;
-    [super insertText:string replacementRange:replacementRange];
-    self.committingComposition = NO;
-    // AppKit has committed the edit and delivered textDidChange (including relayout).
-    if (animate && inserted.length && replaced.location <= before && replaced.length <= before - replaced.location &&
-        self.string.length == before - replaced.length + inserted.length &&
-        [self.string compare:inserted options:NSLiteralSearch range:NSMakeRange(replaced.location, inserted.length)] == NSOrderedSame)
-        [self playTypingMotionAtIndex:replaced.location + inserted.length];
-}
-
-- (void)didChangeText {
-    [super didChangeText];
-    [self setNeedsDisplay:YES];
-    [self.enclosingScrollView.contentView setNeedsDisplay:YES];
-    [self.enclosingScrollView setNeedsDisplay:YES];
-    [self.window.contentView setNeedsDisplay:YES];
-}
-
-- (void)keyDown:(NSEvent *)event {
-    unsigned short keyCode = event.keyCode;
-    BOOL isReturn = (keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter);
-    BOOL isTab = (keyCode == kVK_Tab);
-    BOOL isDelete = (keyCode == kVK_Delete);
-    BOOL isEscape = (keyCode == kVK_Escape);
-    NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-    BOOL hasShift = (mods & NSEventModifierFlagShift) != 0;
-    BOOL hasOtherMods = (mods & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
-
-    if (!self.hasMarkedText) {
-        if (isReturn && mods == NSEventModifierFlagCommand && self.onRecoverUnverified &&
-            (event.isARepeat || self.onRecoverUnverified())) return;
-        // A held confirmation key can repeat after its popover has already closed.
-        if ((isReturn || isTab) && !hasShift && !hasOtherMods && event.isARepeat) return;
-        if (self.onSkillMenuKeyDown && self.onSkillMenuKeyDown(event)) return;
-    }
-    if (isReturn && !self.hasMarkedText) {
-        if (hasShift && !hasOtherMods) {
-            if ([self handleSmartListNewline]) return;
-            [self insertNewlineIgnoringFieldEditor:nil];
-            return;
-        }
-        if (!hasShift && !hasOtherMods) {
-            if (self.onSubmit) self.onSubmit();
-            return;
-        }
-    }
-    if (isTab && !hasOtherMods && !self.hasMarkedText) {
-        if ([self handleSmartListIndent:hasShift]) return;
-    }
-    if (isDelete && !hasShift && !hasOtherMods && !self.hasMarkedText) {
-        if (self.onAtomicChipBackspace && self.onAtomicChipBackspace()) return;
-        if ([self handleSmartListBackspace]) return;
-    }
-    if (isEscape && !self.hasMarkedText) {
-        if (self.onCancelEdit) self.onCancelEdit();
-        return;
-    }
-    [super keyDown:event];
-}
-
-// Codex-style vector bullets: level 0 filled dot, level 1 hollow ring, level 2+ small filled square.
-- (void)drawVectorListBullets {
-    NSTextStorage *storage = self.textStorage;
-    NSLayoutManager *lm = self.layoutManager;
-    NSTextContainer *tc = self.textContainer;
-    if (!storage.length || !lm || !tc) return;
-    NSPoint origin = self.textContainerOrigin;
-    [storage enumerateAttribute:InputMirrorListBulletLevelAttributeName
-                        inRange:NSMakeRange(0, storage.length)
-                        options:0
-                     usingBlock:^(id value, NSRange range, BOOL *stop) {
-        if (![value isKindOfClass:NSNumber.class]) return;
-        NSUInteger level = [value unsignedIntegerValue];
-        NSColor *color = [storage attribute:InputMirrorListBulletColorAttributeName atIndex:range.location effectiveRange:NULL] ?: NSColor.labelColor;
-        NSRange glyphRange = [lm glyphRangeForCharacterRange:range actualCharacterRange:NULL];
-        NSRect r = [lm boundingRectForGlyphRange:glyphRange inTextContainer:tc];
-        if (NSIsEmptyRect(r)) return;
-        r.origin.x += origin.x;
-        r.origin.y += origin.y;
-        if (!NSIntersectsRect(r, self.visibleRect)) return;
-        NSFont *font = self.font ?: [NSFont systemFontOfSize:kMirrorBodyFontSize];
-        CGFloat d = (level == 0) ? 6.0 : (level == 1 ? 6.0 : 4.5);
-        CGFloat cx = NSMinX(r) + MAX(d * 0.5, NSWidth(r) * 0.5);
-        CGFloat cy = NSMinY(r) + NSHeight(r) * 0.5 - (font.pointSize > 0 ? 0.5 : 0);
-        NSRect b = NSMakeRect(cx - d * 0.5, cy - d * 0.5, d, d);
-        [color setFill];
-        [color setStroke];
-        if (level == 0) {
-            [[NSBezierPath bezierPathWithOvalInRect:b] fill];
-        } else if (level == 1) {
-            NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(b, 0.7, 0.7)];
-            ring.lineWidth = 1.4;
-            [ring stroke];
-        } else {
-            [[NSBezierPath bezierPathWithRoundedRect:b xRadius:0.8 yRadius:0.8] fill];
-        }
-    }];
-}
-
-- (void)drawMentionChips {
-    NSTextStorage *storage = self.textStorage;
-    NSLayoutManager *lm = self.layoutManager;
-    NSTextContainer *tc = self.textContainer;
-    if (!storage.length || !lm || !tc) return;
-    [lm ensureLayoutForTextContainer:tc];
-    NSPoint origin = self.textContainerOrigin;
-
-    [storage enumerateAttribute:InputMirrorChipColorAttributeName
-                        inRange:NSMakeRange(0, storage.length)
-                        options:0
-                     usingBlock:^(id borderVal, NSRange charRange, BOOL *stop) {
-        if (![borderVal isKindOfClass:NSColor.class] || charRange.length == 0) return;
-        NSColor *borderColor = (NSColor *)borderVal;
-        NSColor *fillColor = [storage attribute:InputMirrorChipFillColorAttributeName atIndex:charRange.location effectiveRange:NULL];
-        if (![fillColor isKindOfClass:NSColor.class]) {
-            fillColor = [borderColor colorWithAlphaComponent:0.12];
-        }
-        NSRange glyphRange = [lm glyphRangeForCharacterRange:charRange actualCharacterRange:NULL];
-        if (glyphRange.length == 0) return;
-        [lm enumerateEnclosingRectsForGlyphRange:glyphRange
-                        withinSelectedGlyphRange:NSMakeRange(NSNotFound, 0)
-                                 inTextContainer:tc
-                                      usingBlock:^(NSRect rect, BOOL *innerStop) {
-            if (NSIsEmptyRect(rect)) return;
-            NSRect pill = NSMakeRect(origin.x + rect.origin.x - 2.0,
-                                     origin.y + rect.origin.y + 1.0,
-                                     rect.size.width + 4.0,
-                                     MAX(16.0, rect.size.height - 3.0));
-            if (!NSIntersectsRect(pill, self.visibleRect)) return;
-            NSBezierPath *bp = [NSBezierPath bezierPathWithRoundedRect:pill xRadius:5.0 yRadius:5.0];
-            [fillColor setFill];
-            [bp fill];
-            bp.lineWidth = 0.85;
-            [borderColor setStroke];
-            [bp stroke];
-        }];
-    }];
-}
-
-// Let AppKit reconstruct invalid regions on this transparent view and its ancestors.
-// Clearing a shared drawing destination here punches holes through the card and its chips.
-- (BOOL)isOpaque { return NO; }
-
-- (void)drawRect:(NSRect)dirtyRect {
-    // Paint inline mention/skill/slash chips underneath text glyphs so typography stays Retina-crisp
-    [self drawMentionChips];
-    [super drawRect:dirtyRect];
-    [self drawVectorListBullets];
-
-    // Draw placeholder directly inside drawRect ONLY when completely empty and not composing IME text
-    if (self.showingMirrorPlaceholder) {
-        NSPoint origin = self.textContainerOrigin;
-        NSDictionary *attrs = @{
-            NSFontAttributeName: self.font ?: [NSFont systemFontOfSize:kMirrorBodyFontSize],
-            NSForegroundColorAttributeName: self.mirrorPlaceholderColor ?: NSColor.tertiaryLabelColor
-        };
-        [self.mirrorPlaceholder drawAtPoint:NSMakePoint(origin.x + 5.0, origin.y + 1.0) withAttributes:attrs];
-    }
-
-    if (!self.mirrorCaretVisible || !self.mirrorCaretBlinkOn || self.window.isKeyWindow) return;
-    if (self.mirrorSelectionRange.length > 0) return;
-    NSRect caretRect = [self mirrorCaretRectAtIndex:self.mirrorSelectionRange.location];
-    NSColor *caretColor = self.mirrorCaretColor ?: PanelColor(0x2563eb, 0x60a5fa, 0.95);
-    [caretColor setFill];
-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:caretRect xRadius:1.1 yRadius:1.1];
-    [path fill];
-}
-
-@end
-
 #pragma mark - InputMirrorController
 
 static NSString *const IMUnconfirmedSubmissionMessage = @"发送待确认 · 请核对原窗口，镜像内回车仅复查";
@@ -1615,6 +775,7 @@ static NSString *const IMManualHandoffMessage = @"请复制镜像正文，在原
 @property(nonatomic, copy) NSArray<InputMirrorAttachment *> *replayedAttachments;
 @property(nonatomic, strong) InputMirrorAttachment *attachmentAwaitingReceipt;
 @property(nonatomic, copy) NSString *attachmentReceiptBaseline;
+@property(nonatomic) NSInteger attachmentReceiptContainerCount;
 @property(nonatomic, strong) IMDeferredPasteboardProvider *attachmentReceiptProvider;
 // A dispatched payload may be acknowledged after the initial confirmation timeout.
 @property(nonatomic, strong) id dispatchedElement;
@@ -1735,7 +896,11 @@ typedef NS_ENUM(NSUInteger, IMSyncPhase) {
 @property(nonatomic, strong) NSMutableSet<NSString *> *confirmedChipSet;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSArray<NSString *> *> *confirmedChipAliases;
 @property(nonatomic, assign, readwrite) BOOL lastNativeHandoffAutoConfirmed;
+@property(nonatomic, strong) InputMirrorObservationScheduler *observationScheduler;
 @property(nonatomic, strong) NSTimer *pollTimer;
+@property(nonatomic, strong) IMInputEventJournal *inputEventJournal;
+@property(nonatomic, strong) NSTimer *inputEventSaveTimer;
+@property(nonatomic) BOOL placeholderWasVisible;
 @property(nonatomic, strong) NSTimer *caretTimer;
 @property(nonatomic, strong) NSTimer *liveSyncTimer;
 @property(nonatomic, strong) id globalMouseMonitor;
@@ -1750,11 +915,12 @@ typedef NS_ENUM(NSUInteger, IMSyncPhase) {
 @property(nonatomic, assign) BOOL hasLocalEditsPendingSync;
 @property(nonatomic, assign) BOOL suppressResignSync;
 @property(nonatomic, readonly) BOOL syncInFlight;
-@property(nonatomic, assign) BOOL axPollScheduled;
 @property(nonatomic) NSTimeInterval observationActivityUntil;
 @property(nonatomic) BOOL monitoringInput;
 @property(nonatomic, assign) BOOL targetSupportsLiveAXWrite;
+@property(nonatomic, assign) BOOL targetRejectedAXDirectWrite;
 @property(nonatomic, assign) BOOL explicitlyDismissedUntilUserAction;
+@property(nonatomic, assign) BOOL dismissFlushFailedForCurrentRevision;
 @property(nonatomic, assign) BOOL pendingRefocusFromExternalClick;
 @property(nonatomic, assign, readwrite) BOOL awaitingUserClickAfterJump;
 @property(nonatomic, assign, readwrite) BOOL hasUnreadArchivedDraft;
@@ -1912,6 +1078,7 @@ static void IMAxObserverCallback(AXObserverRef observer, AXUIElementRef element,
 @property(nonatomic, strong) id retainedElement;
 @property(nonatomic) BOOL submissionDispatched;
 @property(nonatomic) NSUInteger disabledSubmitPolls;
+@property(nonatomic) NSTimeInterval submitReadyDeadline;
 @property(nonatomic, copy) NSString *pasteRoute;
 @property(nonatomic, copy) NSString *submitRoute;
 @property(nonatomic, copy) NSString *lastSyncFailureCode;
@@ -2030,11 +1197,22 @@ static IMAttachmentReplayContext *IMPrepareAttachmentReplay(NSArray<InputMirrorA
 }
 
 - (void)dealloc {
-    [self stop];
-    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self name:NSWorkspaceDidTerminateApplicationNotification object:nil];
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-    [self clearTargetElement];
-    [self clearDismissedElement];
+    // Destruction never calls business methods, delegates, or creates weak captures.
+    if ([_panel respondsToSelector:@selector(setDelegate:)]) _panel.delegate=nil;
+    if ([_textView respondsToSelector:@selector(setDelegate:)]) _textView.delegate=nil;
+    [_textView.typingOverlay cancel];
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    if(_globalMouseMonitor)[NSEvent removeMonitor:_globalMouseMonitor];
+    if(_globalKeyMonitor)[NSEvent removeMonitor:_globalKeyMonitor];
+    [_observationScheduler stop];[_liveSyncTimer invalidate];[_historySaveDebounceTimer invalidate];
+    [_inputEventSaveTimer invalidate];[_caretTimer invalidate];[_candidateGate invalidate];
+    if(_axObserver){CFRunLoopRemoveSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(_axObserver),kCFRunLoopCommonModes);CFRelease(_axObserver);}
+    if(_targetElement)CFRelease(_targetElement);
+    if(_dismissedElement)CFRelease(_dismissedElement);
+    for(NSPanel *panel in @[_skillMenuPanel ?: (id)NSNull.null,_historyPanel ?: (id)NSNull.null,_panel ?: (id)NSNull.null])
+        if([panel respondsToSelector:@selector(orderOut:)])[panel orderOut:nil];
+    [_historyStore flushPendingWritesAndWait];
 }
 
 - (BOOL)visible {
@@ -2279,30 +1457,26 @@ static IMAttachmentReplayContext *IMPrepareAttachmentReplay(NSArray<InputMirrorA
         @"readback_shape": @"not_reached", @"blocking_reason": @"none"} mutableCopy];
 }
 - (void)persistAckDiagnosticRecords {
-    if (!self.dataDirectory.length) return;
-    NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"records": self.ackTraceRecords ?: @[], @"tx_records": self.txTraceRecords ?: @[]} options:0 error:NULL];
-    if (!data) return;
-    [NSFileManager.defaultManager createDirectoryAtPath:self.dataDirectory withIntermediateDirectories:YES
-        attributes:@{NSFilePosixPermissions: @0700} error:NULL];
-    NSString *pattern = [self.dataDirectory stringByAppendingPathComponent:@".input-mirror-ack.XXXXXX"];
-    char *temporary = strdup(pattern.fileSystemRepresentation);
-    int fd = mkstemp(temporary);
-    if (fd < 0) { free(temporary); return; }
-    BOOL complete = fchmod(fd, 0600) == 0;
-    const unsigned char *bytes = data.bytes;
-    NSUInteger remaining = data.length;
-    while (complete && remaining) {
-        ssize_t written = write(fd, bytes, remaining);
-        if (written <= 0) { complete = NO; break; }
-        bytes += written;
-        remaining -= (NSUInteger)written;
-    }
-    if (complete && fsync(fd) != 0) complete = NO;
-    close(fd);
-    NSString *path = [self.dataDirectory stringByAppendingPathComponent:@"input-mirror-ack-diagnostics.json"];
-    if (!complete || rename(temporary, path.fileSystemRepresentation) != 0) unlink(temporary);
-    free(temporary);
+    if(!self.dataDirectory.length)return;
+    [self.historyStore enqueueSnapshot:@{@"records":self.ackTraceRecords ?: @[],@"tx_records":self.txTraceRecords ?: @[]}
+        atPath:[self.dataDirectory stringByAppendingPathComponent:@"input-mirror-ack-diagnostics.json"] completion:nil];
 }
+- (void)persistInputEventRecords {
+    [self.inputEventSaveTimer invalidate];self.inputEventSaveTimer=nil;
+    if(!self.dataDirectory.length || !self.inputEventJournal)return;
+    [self.historyStore enqueueSnapshot:@{@"records":self.inputEventJournal.records,@"observation":self.observationScheduler.trace ?: @[]}
+        atPath:[self.dataDirectory stringByAppendingPathComponent:@"input-mirror-event-diagnostics.json"] completion:nil];
+}
+- (void)recordInputEvent:(NSDictionary *)record {
+    if(!self.inputEventJournal)self.inputEventJournal=IMInputEventJournal.new;
+    NSMutableDictionary *state=[record mutableCopy];state[@"panel_is_key"]=@(self.panel.isKeyWindow);state[@"poll_timer_active"]=@(self.pollTimer.isValid);
+    [self.inputEventJournal append:state];
+    if(self.inputEventSaveTimer.isValid)return;
+    __weak typeof(self) weakSelf=self;
+    self.inputEventSaveTimer=[NSTimer timerWithTimeInterval:.25 repeats:NO block:^(NSTimer *timer){[weakSelf persistInputEventRecords];}];
+    [NSRunLoop.mainRunLoop addTimer:self.inputEventSaveTimer forMode:NSRunLoopCommonModes];
+}
+
 - (void)recordAckDiagnostic:(NSDictionary *)record {
     if (!record) return;
     NSMutableDictionary *safe = [IMAXAckSanitize(record) mutableCopy];
@@ -3172,6 +2346,7 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
         if (lease && IMClipboardLeaseCurrent(lease)) IMForgetClipboardLease(lease);
     };
     tv.onRecoverUnverified = ^BOOL{ return [weakSelf recoverUnverifiedEmptySync]; };
+    tv.onInputDiagnostic=^(NSDictionary *record){[weakSelf recordInputEvent:record];};
     tv.onSubmit = ^{
         [weakSelf syncAndSend];
     };
@@ -3237,7 +2412,8 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
 }
 
 - (void)updatePlaceholderVisibility {
-    [self.textView setNeedsDisplay:YES];
+    BOOL visible=self.textView.showingMirrorPlaceholder;
+    if(self.placeholderWasVisible!=visible){self.placeholderWasVisible=visible;[self.textView setNeedsDisplayInRect:self.textView.visibleRect];}
 }
 
 - (void)adjustHeightToFitContentAnimated:(BOOL)animated {
@@ -3389,9 +2565,13 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
 }
 
 - (void)stop {
+    [self saveCurrentDraftIfNeeded];
+    [self captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:YES];
     [self stopMonitoring];
-    self.inPreviewSample = NO;
+    self.inPreviewSample=NO;
     [self hidePanel];
+    [self persistInputEventRecords];
+    [self.historyStore flushPendingWritesAndWait];
 }
 
 - (void)startMonitoring {
@@ -3408,85 +2588,110 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
 
     __weak InputMirrorController *weakSelf = self;
     self.globalMouseMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown) handler:^(NSEvent *event) {
-        [weakSelf handleExternalMouseClick];
+        [weakSelf handleExternalMouseDownEvent:event];
     }];
     self.globalKeyMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^(NSEvent *event) {
         InputMirrorController *owner = weakSelf;
         if (!owner) return;
         if (event.CGEvent && (CGEventGetIntegerValueField(event.CGEvent, kCGEventSourceUnixProcessID) == NSProcessInfo.processInfo.processIdentifier ||
             CGEventGetIntegerValueField(event.CGEvent, kCGEventSourceUserData) == kInputMirrorSyntheticEventMarker)) return;
-        [owner wakeInputObservation];
-        unsigned short code = event.keyCode;
-        NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-        BOOL hasShift = (mods & NSEventModifierFlagShift) != 0;
-        BOOL hasCmdCtrlOpt = (mods & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
-        BOOL targetIsFront = [owner frontmostWorkspaceApplication].processIdentifier == owner.targetPID;
-        unichar character = event.characters.length ? [event.characters characterAtIndex:0] : 0;
-        BOOL plainEdit = !hasCmdCtrlOpt && (code == kVK_Delete || code == kVK_ForwardDelete || code == kVK_Return || code == kVK_ANSI_KeypadEnter ||
-                         (character >= 0x20 && !(character >= 0xF700 && character <= 0xF8FF)));
-        BOOL changesText = plainEdit || ((mods & NSEventModifierFlagCommand) && (code == kVK_ANSI_V || code == kVK_ANSI_X || code == kVK_ANSI_Z));
-        InputMirrorDraft *owned = owner.unsyncedDrafts[[owner currentDraftKey] ?: @""];
-        if (targetIsFront && changesText && (owned.unverifiedWritePending || owned.writeVerifiedRevisionID)) {
-            if (![owner syncWindowMatches:owned.writeAttemptedWindow ?: owner.targetWindow pid:owner.targetPID] ||
-                ![owner syncInputIsFocused:owner.targetElement pid:owner.targetPID]) changesText = NO;
-            else if (code == kVK_Delete || code == kVK_ForwardDelete)
-                owner.lastNativeDeleteTime = NSProcessInfo.processInfo.systemUptime;
-        }
-        if (targetIsFront && [owner isSyncCurrentlyInFlight]) {
-            if(IMShouldIgnoreSyncReturnRepeat(event,NSProcessInfo.processInfo.systemUptime-owner.syncAttachmentContext.startedAt))return;
-            [owner cancelSyncSessionForDiagnosticReason:@"CANCELLED_KEY_EVENT"];
-            if (changesText) [owner noteNativeInputChange];
-            else owner.refreshDraftContext = YES;
-            return;
-        }
-        if (targetIsFront && !changesText) owner.refreshDraftContext = YES;
-        if (targetIsFront && changesText) [owner noteNativeInputChange];
-        if (targetIsFront && owner.awaitingNativeMenuSelection &&
-            (code == kVK_Return || code == kVK_ANSI_KeypadEnter || code == kVK_Tab || code == kVK_Escape)) {
-            owner.awaitingNativeMenuSelection = NO;
-            [owner noteNativeInputChange];
-            owner.sendCloseCooldownUntil = 0;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf pollFocusedInput]; });
-        }
-        if (code == kVK_Return || code == kVK_ANSI_KeypadEnter) {
-            if (!hasShift && !hasCmdCtrlOpt) {
-                owner.lastExternalReturnTime = NSProcessInfo.processInfo.systemUptime;
-            }
-        } else if (code == kVK_Delete || code == kVK_ForwardDelete) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.025 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [weakSelf pollFocusedInput];
-            });
-        }
-        // Wake up cleanly when the user starts typing directly in the target AI app after a task jump or explicit close
-        if (![owner isSyncCurrentlyInFlight] &&
-            code != kVK_Escape && code != kVK_Tab &&
-            !(mods & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) {
-            NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-            BOOL wokeUp = NO;
-            if (owner.awaitingUserClickAfterJump) {
-                owner.awaitingUserClickAfterJump = NO;
-                wokeUp = YES;
-            }
-            if (owner.explicitlyDismissedUntilUserAction &&
-                now >= owner.sendCloseCooldownUntil &&
-                now >= owner.postSyncGraceUntil) {
-                owner.explicitlyDismissedUntilUserAction = NO;
-                [owner clearDismissedElement];
-                wokeUp = YES;
-            }
-            if (wokeUp) {
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.03 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    [weakSelf pollFocusedInput];
-                });
-            }
-        }
+        [owner recordInputEvent:@{@"source":@"global_key_monitor",@"key_class":IMInputKeyClass(event),@"is_repeat":@(event.isARepeat)}];
+        [owner handleExternalKeyDownEvent:event];
     }];
 
     [self attachObserverForFrontmostApp];
     [self wakeInputObservation];
 }
 
+- (void)handleExternalKeyDownEvent:(NSEvent *)event {
+    InputMirrorController *owner = self;
+    BOOL mirrorIsKey = owner.panel.isKeyWindow;
+    if (!mirrorIsKey) [owner wakeInputObservation];
+    unsigned short code = event.keyCode;
+    NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    BOOL hasShift = (mods & NSEventModifierFlagShift) != 0;
+    BOOL hasCmdCtrlOpt = (mods & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
+    BOOL targetIsFront = [owner frontmostWorkspaceApplication].processIdentifier == owner.targetPID;
+    unichar character = event.characters.length ? [event.characters characterAtIndex:0] : 0;
+    BOOL plainEdit = !hasCmdCtrlOpt && (code == kVK_Delete || code == kVK_ForwardDelete || code == kVK_Return || code == kVK_ANSI_KeypadEnter ||
+                     (character >= 0x20 && !(character >= 0xF700 && character <= 0xF8FF)));
+    BOOL changesText = plainEdit || ((mods & NSEventModifierFlagCommand) && (code == kVK_ANSI_V || code == kVK_ANSI_X || code == kVK_ANSI_Z));
+    // A nonactivating panel can retain its key bit after the external app receives a key.
+    // Suppress observation/AX work, while retaining cancellation and native-edit bookkeeping.
+    if (mirrorIsKey) {
+        if (targetIsFront && [owner isSyncCurrentlyInFlight]) {
+            if (IMShouldIgnoreSyncReturnRepeat(event, NSProcessInfo.processInfo.systemUptime-owner.syncAttachmentContext.startedAt)) return;
+            [owner cancelSyncSessionForDiagnosticReason:@"CANCELLED_KEY_EVENT"];
+        }
+        if (targetIsFront) {
+            if (changesText) [owner noteNativeInputChange];
+            else owner.refreshDraftContext = YES;
+            if (owner.awaitingNativeMenuSelection &&
+                (code == kVK_Return || code == kVK_ANSI_KeypadEnter || code == kVK_Tab || code == kVK_Escape)) {
+                owner.awaitingNativeMenuSelection = NO;
+                [owner noteNativeInputChange];
+                owner.sendCloseCooldownUntil = 0;
+            }
+        }
+        if ((code == kVK_Return || code == kVK_ANSI_KeypadEnter) && !hasShift && !hasCmdCtrlOpt)
+            owner.lastExternalReturnTime = NSProcessInfo.processInfo.systemUptime;
+        return;
+    }
+    InputMirrorDraft *owned = owner.unsyncedDrafts[[owner currentDraftKey] ?: @""];
+    if (targetIsFront && changesText && (owned.unverifiedWritePending || owned.writeVerifiedRevisionID)) {
+        if (![owner syncWindowMatches:owned.writeAttemptedWindow ?: owner.targetWindow pid:owner.targetPID] ||
+            ![owner syncInputIsFocused:owner.targetElement pid:owner.targetPID]) changesText = NO;
+        else if (code == kVK_Delete || code == kVK_ForwardDelete)
+            owner.lastNativeDeleteTime = NSProcessInfo.processInfo.systemUptime;
+    }
+    if (targetIsFront && [owner isSyncCurrentlyInFlight]) {
+        if(IMShouldIgnoreSyncReturnRepeat(event,NSProcessInfo.processInfo.systemUptime-owner.syncAttachmentContext.startedAt))return;
+        [owner cancelSyncSessionForDiagnosticReason:@"CANCELLED_KEY_EVENT"];
+        if (changesText) [owner noteNativeInputChange];
+        else owner.refreshDraftContext = YES;
+        return;
+    }
+    if (targetIsFront && !changesText) owner.refreshDraftContext = YES;
+    if (targetIsFront && changesText) [owner noteNativeInputChange];
+    if (targetIsFront && owner.awaitingNativeMenuSelection &&
+        (code == kVK_Return || code == kVK_ANSI_KeypadEnter || code == kVK_Tab || code == kVK_Escape)) {
+        owner.awaitingNativeMenuSelection = NO;
+        [owner noteNativeInputChange];
+        owner.sendCloseCooldownUntil = 0;
+        [owner schedulePollAfterDelay:0.08 reason:@"native_menu"];
+    }
+    if (code == kVK_Return || code == kVK_ANSI_KeypadEnter) {
+        if (!hasShift && !hasCmdCtrlOpt) {
+            owner.lastExternalReturnTime = NSProcessInfo.processInfo.systemUptime;
+        }
+    } else if (code == kVK_Delete || code == kVK_ForwardDelete) {
+        [owner schedulePollAfterDelay:0.025 reason:@"native_delete"];
+    }
+    // Wake up cleanly when the user starts typing directly in the target AI app after a task jump or explicit close
+    if (![owner isSyncCurrentlyInFlight] &&
+        code != kVK_Escape && code != kVK_Tab &&
+        !(mods & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) {
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        BOOL wokeUp = NO;
+        if (owner.awaitingUserClickAfterJump) {
+            owner.awaitingUserClickAfterJump = NO;
+            wokeUp = YES;
+        }
+        if (owner.explicitlyDismissedUntilUserAction &&
+            now >= owner.sendCloseCooldownUntil &&
+            now >= owner.postSyncGraceUntil) {
+            owner.explicitlyDismissedUntilUserAction = NO;
+            [owner clearDismissedElement];
+            wokeUp = YES;
+        }
+        if (wokeUp) {
+            [owner schedulePollAfterDelay:0.03 reason:@"native_resume"];
+        }
+    }
+}
+
 - (void)stopMonitoring {
+    [self.inputEventSaveTimer invalidate];self.inputEventSaveTimer=nil;
     self.monitoringInput = NO;
     [self cancelSyncSessionForDiagnosticReason:@"CANCELLED_STOP"];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self
@@ -3503,8 +2708,7 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
         [NSEvent removeMonitor:self.globalKeyMonitor];
         self.globalKeyMonitor = nil;
     }
-    [self.pollTimer invalidate];
-    self.pollTimer = nil;
+    [self.observationScheduler stop];
     [self.liveSyncTimer invalidate];
     self.liveSyncTimer = nil;
     [self.historySaveDebounceTimer invalidate];
@@ -3523,6 +2727,18 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
     self.suppressResignSync = YES;
     [self hidePanel];
     self.suppressResignSync = NO;
+}
+
+- (void)handleExternalMouseDownEvent:(NSEvent *)event {
+    if (event.CGEvent) {
+        int64_t sourcePID = CGEventGetIntegerValueField(event.CGEvent, kCGEventSourceUnixProcessID);
+        int64_t userData = CGEventGetIntegerValueField(event.CGEvent, kCGEventSourceUserData);
+        if (sourcePID == NSProcessInfo.processInfo.processIdentifier ||
+            userData == kInputMirrorSyntheticEventMarker) return;
+    }
+    if (event.timestamp > 0 && self.syncInFlight && self.syncAttachmentContext.startedAt > 0 &&
+        event.timestamp < self.syncAttachmentContext.startedAt) return;
+    [self handleExternalMouseClick];
 }
 
 - (void)handleExternalMouseClick {
@@ -3552,9 +2768,7 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
     }
     self.observationActivityUntil = NSProcessInfo.processInfo.systemUptime + 1.5;
     [self updateObservationSchedule];
-    if (shouldRepoll) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.06 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [self pollFocusedInput];
-    });
+    if (shouldRepoll) [self schedulePollAfterDelay:0.06 reason:@"external_click"];
 }
 
 - (void)startCaretTimer {
@@ -3586,52 +2800,51 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
         [self syncTargetApplicationIsFrontmost:pending.dispatchedPID] &&
         NSProcessInfo.processInfo.systemUptime < pending.lateAckWatchUntil;
 }
-- (void)updateObservationSchedule {
-    BOOL late = [self hasActiveLateSubmissionWatch];
-    BOOL ended = self.lateAckWatchWasActive && !late;
-    self.lateAckWatchWasActive = late;
-    if (ended) {
-        [self.pollTimer invalidate];
-        self.pollTimer = nil;
-        self.ackObservationEndFrame = YES;
-        [self recordAckObservationState];
-        return;
+- (InputMirrorObservationScheduler *)ensureObservationScheduler {
+    if (!self.observationScheduler) {
+        self.observationScheduler=InputMirrorObservationScheduler.new;
+        __weak InputMirrorController *weakSelf=self;
+        self.observationScheduler.performPoll=^(NSString *reason) { [weakSelf performScheduledPollWithReason:reason]; };
     }
-    NSRunningApplication *front = [self frontmostWorkspaceApplication];
-    BOOL supported = InputMirrorIsSupportedAIApp(front.bundleIdentifier, front.localizedName) &&
-        !InputMirrorIsAppExcluded(front.bundleIdentifier, front.localizedName, self.excludeIDEs, self.excludedAppTokens);
-    InputMirrorDraft *pending = [self pendingSubmissionForCurrentPayload];
-    BOOL parkedWithoutWatch = pending && pending.lateAckWatchUntil > 0 && !late;
-    BOOL paused = !self.monitoringInput || !self.enabled || self.previewMode || self.syncInFlight || parkedWithoutWatch ||
-        (self.panel.isKeyWindow && !self.liveSyncTimer.isValid && !late) || (!supported && !self.panel.visible);
-    NSTimeInterval interval = paused ? 0 : late ? 0.35 :
-        (NSProcessInfo.processInfo.systemUptime < self.observationActivityUntil ? kMirrorPollInterval : 0.35);
-    if (self.pollTimer.isValid && self.pollTimer.timeInterval == interval) { [self recordAckObservationState]; return; }
-    [self.pollTimer invalidate];
-    self.pollTimer = nil;
-    if (!interval) { [self recordAckObservationState]; return; }
-    __weak InputMirrorController *weakSelf = self;
-    self.pollTimer = [NSTimer timerWithTimeInterval:interval repeats:YES block:^(NSTimer *timer) {
-        InputMirrorController *owner = weakSelf;
-        [owner updateObservationSchedule];
-        if (owner.pollTimer == timer) [owner pollFocusedInput];
-    }];
-    [NSRunLoop.mainRunLoop addTimer:self.pollTimer forMode:NSRunLoopCommonModes];
-    [self recordAckObservationState];
+    return self.observationScheduler;
 }
-
+- (NSTimer *)pollTimer { return self.observationScheduler.pollTimer; }
+- (void)setPollTimer:(NSTimer *)timer {
+    if (timer || self.observationScheduler) [self ensureObservationScheduler].pollTimer=timer;
+}
+- (void)performScheduledPollWithReason:(NSString *)reason {
+    [self updateObservationSchedule];
+    if (self.observationScheduler.permitsPolling) [self pollFocusedInput];
+}
+- (void)schedulePollAfterDelay:(NSTimeInterval)delay reason:(NSString *)reason {
+    [self updateObservationSchedule];
+    [self.observationScheduler schedulePollAfterDelay:delay reason:reason];
+}
+- (void)updateObservationSchedule {
+    BOOL late=[self hasActiveLateSubmissionWatch];
+    BOOL ended=self.lateAckWatchWasActive && !late;
+    self.lateAckWatchWasActive=late;
+    InputMirrorObservationScheduler *scheduler=[self ensureObservationScheduler];
+    if (ended) {
+        [scheduler stop];self.ackObservationEndFrame=YES;[self recordAckObservationState];return;
+    }
+    NSRunningApplication *front=[self frontmostWorkspaceApplication];
+    BOOL supported=InputMirrorIsSupportedAIApp(front.bundleIdentifier,front.localizedName) &&
+        !InputMirrorIsAppExcluded(front.bundleIdentifier,front.localizedName,self.excludeIDEs,self.excludedAppTokens);
+    InputMirrorDraft *pending=[self pendingSubmissionForCurrentPayload];
+    IMObservationMode mode;
+    if (!self.monitoringInput || !self.enabled || self.previewMode || (!supported && !self.panel.visible)) mode=IMObservationStopped;
+    else if (self.syncInFlight) mode=IMObservationPausedSync;
+    else if (pending && pending.lateAckWatchUntil>0 && !late) mode=IMObservationPausedParked;
+    else if (self.panel.isKeyWindow && !late) mode=IMObservationPausedMirrorKey;
+    else if (late) mode=IMObservationLateAck;
+    else mode=NSProcessInfo.processInfo.systemUptime<self.observationActivityUntil ? IMObservationActiveBurst : IMObservationIdleSlow;
+    [scheduler updateMode:mode];[self recordAckObservationState];
+}
 - (void)wakeInputObservation {
     if (!self.monitoringInput || !self.enabled || self.previewMode) return;
-    self.observationActivityUntil = NSProcessInfo.processInfo.systemUptime + 1.5;
-    [self updateObservationSchedule];
-    if (self.axPollScheduled) return;
-    self.axPollScheduled = YES;
-    __weak InputMirrorController *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        InputMirrorController *owner = weakSelf;
-        owner.axPollScheduled = NO;
-        if (owner.monitoringInput && !owner.syncInFlight) [owner pollFocusedInput];
-    });
+    self.observationActivityUntil=NSProcessInfo.processInfo.systemUptime+1.5;
+    [self schedulePollAfterDelay:0 reason:@"activity"];
 }
 
 - (void)invalidateCandidateContext {
@@ -3762,7 +2975,7 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
         }
     }
     [self attachObserverForFrontmostApp];
-    [self pollFocusedInput];
+    [self schedulePollAfterDelay:0 reason:@"app_change"];
 }
 
 - (void)activeSpaceDidChange:(NSNotification *)note {
@@ -3784,10 +2997,7 @@ static NSScrollView *IMCreateScrollView(NSView *parent, NSRect frame, NSAutoresi
         self.suppressResignSync = NO;
     }
     if (!self.enabled || self.previewMode) return;
-    __weak InputMirrorController *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [weakSelf pollFocusedInput];
-    });
+    [self schedulePollAfterDelay:0.25 reason:@"space_change"];
 }
 
 // Only the live same-target branches opt in. Restored drafts and preview fills
@@ -4201,6 +3411,7 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
         if (sel.location > text.length) sel.location = text.length;
         if (sel.location + sel.length > text.length) sel.length = text.length - sel.location;
 
+        [self recordInputEvent:@{@"source":@"poll_adopt"}];
         self.observedDraftElement = (__bridge id)focused;
         self.observedDraftWindow = IMAxCopyAttribute(focused, kAXWindowAttribute);
         BOOL detectedSent = [self reconcileExternalFocusText:text
@@ -4230,6 +3441,7 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
 
         if (!sameTarget) {
             self.targetSupportsLiveAXWrite = YES;
+            self.targetRejectedAXDirectWrite = NO;
         }
         if (!sameTarget) [self clearTargetElement];
         else { CFRelease(self.targetElement); self.targetElement=NULL; }
@@ -4272,6 +3484,7 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
         self.suppressFrameSave = NO;
         [self adjustHeightToFitContentAnimated:NO];
         if (shouldFocus && !self.previewMode) {
+            [self recordInputEvent:@{@"source":@"focus_handoff"}];
             [self.panel makeKeyAndOrderFront:nil];
             [self.panel makeFirstResponder:self.textView];
             NSRange safeSel = self.mirroredSelection;
@@ -4317,6 +3530,7 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
     self.mirroredSelection = NSMakeRange(0, 0);
     self.lastSyncedToTargetText = @"";
     self.hasLocalEditsPendingSync = NO;
+    self.dismissFlushFailedForCurrentRevision = NO;
     self.activeSessionHistoryID = nil;
     self.hasUnreadArchivedDraft = NO;
     if (self.textView) {
@@ -4360,41 +3574,10 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
 }
 
 - (void)applyFormattedText:(NSString *)text selection:(NSRange)selection showMirrorSelection:(BOOL)showMirrorSelection replaceString:(BOOL)replaceString {
-    self.applyingFormattedText = YES;
-    NSAttributedString *formatted = InputMirrorFormatAttributedText(
-        text,
-        [self currentBodyFont],
-        [self currentTextColor],
-        [self currentAccentColor],
-        [self currentMutedColor],
-        [self currentCodeBgColor],
-        selection,
-        showMirrorSelection
-    );
-    NSTextStorage *storage = self.textView.textStorage;
-    BOOL stringChanged = ![storage.string isEqualToString:formatted.string];
-    [storage beginEditing];
-    if (replaceString || stringChanged) {
-        [storage setAttributedString:formatted];
-    } else if (formatted.length > 0) {
-        NSRange fullRange = NSMakeRange(0, formatted.length);
-        [formatted enumerateAttributesInRange:fullRange options:0 usingBlock:^(NSDictionary<NSAttributedStringKey,id> *attrs, NSRange range, BOOL *stop) {
-            [storage setAttributes:attrs range:range];
-        }];
-    }
-    [storage endEditing];
-    if (replaceString && stringChanged) {
-        // Prevent dangling out-of-bounds undo ranges after external focus replacement!
-        [self.textView.undoManager removeAllActions];
-    }
-    if (self.textView.layoutManager && self.textView.textContainer) {
-        [self.textView.layoutManager ensureLayoutForTextContainer:self.textView.textContainer];
-    }
-    [self.textView setNeedsDisplay:YES];
-    [self.scrollView.contentView setNeedsDisplay:YES];
-    [self.scrollView setNeedsDisplay:YES];
-    [self.cardSurface setNeedsDisplay:YES];
-    self.applyingFormattedText = NO;
+    self.applyingFormattedText=YES;
+    IMApplyEditorFormatting(self.textView,text,[self currentBodyFont],[self currentTextColor],
+        [self currentAccentColor],[self currentMutedColor],[self currentCodeBgColor],selection,showMirrorSelection,replaceString);
+    self.applyingFormattedText=NO;
 }
 
 - (void)updateMirroredText:(NSString *)text
@@ -4455,6 +3638,7 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
     if (paste && ([self.localOriginMask isEqual:@"single_paste"] || [self.localOriginMask isEqual:@"multi_paste"])) origin = @"multi_paste";
     else if (self.localOriginMask.length && ![self.localOriginMask isEqual:origin] && ![self.localOriginMask isEqual:@"native_adopt"]) origin = @"mixed";
     self.localOriginMask = origin;
+    self.dismissFlushFailedForCurrentRevision = NO;
     self.latestLocalRevisionContextKey = self.targetDraftContextKey;
     self.syncStatusMessage = self.targetSupportsLiveAXWrite ? nil : @"待填入 · 回车发送";
     NSString *current = self.textView.string ?: @"";
@@ -4480,6 +3664,17 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
     self.hasLocalEditsPendingSync = ![current isEqualToString:syncedBase] && (hasMeaningful || syncedBase.length > 0);
     if (!hasMeaningful) {
         self.activeSessionHistoryID = nil;
+        if (!self.pendingAttachmentList.count) {
+            InputMirrorDraft *draft = self.unsyncedDrafts[[self currentDraftKey] ?: @""];
+            if (draft && !draft.dispatchedElement && (draft.unverifiedWritePending || draft.writeVerifiedRevisionID)) {
+                draft.unverifiedWritePending = NO;
+                draft.writeVerifiedRevisionID = 0;
+                draft.payloadWriteAttempted = NO;
+                draft.didIssuePrePasteClear = NO;
+                draft.explicitRecoveryAttempted = NO;
+                self.syncStatusMessage = nil;
+            }
+        }
     }
     if (self.hasUnreadArchivedDraft) {
         self.hasUnreadArchivedDraft = NO;
@@ -4491,15 +3686,23 @@ static NSString *IMMirrorDisplayName(NSString *bundle, NSString *name) {
     [self.liveSyncTimer invalidate];
     self.liveSyncTimer = nil;
     [self.historySaveDebounceTimer invalidate];
-    self.historySaveDebounceTimer = nil;
+    self.historySaveDebounceTimer=nil;
     if (!self.textView.hasMarkedText) {
         [self saveCurrentDraftIfNeeded];
-        [self captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:NO];
-        __weak InputMirrorController *weakSelf = self;
-        self.liveSyncTimer = [NSTimer scheduledTimerWithTimeInterval:0.04 repeats:NO block:^(NSTimer *timer) {
-            [weakSelf pushLiveEditsToTarget];
+        __weak InputMirrorController *weakSelf=self;
+        self.historySaveDebounceTimer=[NSTimer timerWithTimeInterval:0.45 repeats:NO block:^(NSTimer *timer) {
+            InputMirrorController *owner=weakSelf;
+            if(owner.historySaveDebounceTimer!=timer)return;
+            owner.historySaveDebounceTimer=nil;
+            [owner captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:NO];
         }];
+        [NSRunLoop.mainRunLoop addTimer:self.historySaveDebounceTimer forMode:NSRunLoopCommonModes];
+        if (self.targetSupportsLiveAXWrite && ![IMSkillAppFamilyKey(self.targetBundleID,self.targetAppName) isEqual:@"codex"] && !self.confirmedChipSet.count) {
+            self.liveSyncTimer=[NSTimer timerWithTimeInterval:0.04 repeats:NO block:^(NSTimer *timer) { [weakSelf pushLiveEditsToTarget]; }];
+            [NSRunLoop.mainRunLoop addTimer:self.liveSyncTimer forMode:NSRunLoopCommonModes];
+        }
     }
+    [self updateObservationSchedule];
 }
 
 - (void)textViewDidChangeSelection:(NSNotification *)notification {
@@ -5701,7 +4904,6 @@ static BOOL IMSegmentsContainNativeChip(NSArray<InputMirrorSyncSegment *> *segme
     if (owned.unverifiedWritePending || owned.writeVerifiedRevisionID || owned.dispatchedElement) return;
     if (!self.targetElement || self.targetPID <= 0 || [self isSyncCurrentlyInFlight] || self.textView.hasMarkedText) return;
     if ([self pendingSubmissionForCurrentPayload]) return;
-    if (![self syncInputIsFocused:self.targetElement pid:self.targetPID]) return;
     NSString *text = self.textView.string ?: @"";
     NSString *prev = self.lastSyncedToTargetText ?: @"";
     if ([text isEqualToString:prev]) {
@@ -5727,9 +4929,11 @@ static BOOL IMSegmentsContainNativeChip(NSArray<InputMirrorSyncSegment *> *segme
         [self updateHeaderSummaryLabelForText:text];
         return;
     }
+    if (![self syncInputIsFocused:self.targetElement pid:self.targetPID]) return;
     AXUIElementSetMessagingTimeout(self.targetElement, kMirrorAXPollTimeoutSeconds);
     if (!IMAxIsAttributeSettable(self.targetElement, kAXValueAttribute)) {
         self.targetSupportsLiveAXWrite = NO;
+        self.targetRejectedAXDirectWrite = YES;
         self.syncStatusMessage = @"待填入 · 回车发送";
         [self updateHeaderSummaryLabelForText:text];
         return;
@@ -5756,6 +4960,7 @@ static BOOL IMSegmentsContainNativeChip(NSArray<InputMirrorSyncSegment *> *segme
     }
     if (err != kAXErrorCannotComplete) {
         self.targetSupportsLiveAXWrite = NO;
+        self.targetRejectedAXDirectWrite = YES;
     }
     self.syncStatusMessage = @"待填入 · 回车发送";
     [self updateHeaderSummaryLabelForText:text];
@@ -5837,10 +5042,20 @@ static BOOL IMMayPublishClipboard(IMAttachmentReplayContext *context, NSPasteboa
     IMPasteboardLease *previous = IMClipboardLeases()[board.name];
     if (previous == context.lease || !IMClipboardLeaseCurrent(previous) ||
         (!previous.unsettled && !previous.taintedByPriorUnsettledPaste)) return YES;
+    // A neutralized text paste whose target already confirmed matching text cannot remain queued indefinitely.
+    if (previous.neutralizedMatchingText && !previous.hasAttachments && previous.lastIssuedAt > 0 &&
+        (NSProcessInfo.processInfo.systemUptime - previous.lastIssuedAt) > 15.0) {
+        previous.unsettled = NO;
+        previous.taintedByPriorUnsettledPaste = NO;
+        return YES;
+    }
     // Retrying a suspended paste is an explicit action on the exact original editor.
-    // An invalidated event may still be queued, and empty bodies cannot identify attachments.
+    // An invalidated event may still be queued briefly, and empty bodies cannot identify attachments.
+    BOOL recoveryProviderSafe = !previous.lastIssuedProvider.invalidated ||
+        (!previous.lastIssuedProvider.providedPayload && previous.lastIssuedAt > 0 &&
+         (NSProcessInfo.processInfo.systemUptime - previous.lastIssuedAt) > 0.88);
     if (context.explicitRecovery && !context.attachments.count && !previous.hasAttachments &&
-        !previous.lastIssuedProvider.invalidated && context.txPayload.length &&
+        recoveryProviderSafe && context.txPayload.length &&
         [context.retainedElement isEqual:previous.element] && [context.txPayload isEqual:previous.expectedTextPayload] &&
         IMClipboardTargetMatches(previous, context.txPID, context.expectedWindow, context.retainedElement,
             context.txContextKey, context.draftKey)) return YES;
@@ -6036,11 +5251,16 @@ static NSString *IMReadAttachmentEditor(IMAttachmentReplayContext *context) {
     return error == kAXErrorSuccess ? (context.owner.syncReadWasPlaceholder ? @"" : value) : nil;
 }
 
-static BOOL IMTargetAddedAttachment(IMAttachmentReplayContext *context, NSString *baseline) {
+static BOOL IMTargetAddedAttachment(IMAttachmentReplayContext *context, NSString *baseline, NSInteger baselineContainerCount) {
     if (!baseline) return NO;
     NSString *current = IMReadAttachmentEditor(context);
-    return [current isEqualToString:[baseline stringByAppendingString:@"\uFFFC"]] ||
-        [current isEqualToString:[@"\uFFFC" stringByAppendingString:baseline]];
+    if ([current isEqualToString:[baseline stringByAppendingString:@"\uFFFC"]] ||
+        [current isEqualToString:[@"\uFFFC" stringByAppendingString:baseline]]) return YES;
+    if (baselineContainerCount >= 0 && [current isEqualToString:baseline]) {
+        NSInteger currentContainerCount = [context.owner composerAttachmentNodeCountForElement:context.retainedElement];
+        if (currentContainerCount > baselineContainerCount) return YES;
+    }
+    return NO;
 }
 
 static BOOL IMReconcilePendingAttachment(IMAttachmentReplayContext *context) {
@@ -6048,13 +5268,14 @@ static BOOL IMReconcilePendingAttachment(IMAttachmentReplayContext *context) {
     if (!draft.attachmentAwaitingReceipt) return YES;
     if ([context.attachments containsObject:draft.attachmentAwaitingReceipt]) {
         if (!draft.attachmentReceiptProvider.providedPayload || draft.attachmentReceiptProvider.invalidated ||
-            !IMTargetAddedAttachment(context, draft.attachmentReceiptBaseline)) return NO;
+            !IMTargetAddedAttachment(context, draft.attachmentReceiptBaseline, draft.attachmentReceiptContainerCount)) return NO;
         IMPasteboardLease *lease = context.owner.retainedClipboardLease;
         if (lease.lastIssuedProvider == draft.attachmentReceiptProvider)
             lease.targetAttachmentReceipts++;
     }
     draft.attachmentAwaitingReceipt = nil;
     draft.attachmentReceiptBaseline = nil;
+    draft.attachmentReceiptContainerCount = -1;
     draft.attachmentReceiptProvider = nil;
     return YES;
 }
@@ -6098,6 +5319,7 @@ static void IMReplayAttachmentsAtIndex(pid_t pid, NSArray<InputMirrorAttachment 
     }
     BOOL requiresTargetReceipt = pid > 0;
     NSString *baseline = requiresTargetReceipt ? IMReadAttachmentEditor(context) : nil;
+    NSInteger baselineContainerCount = requiresTargetReceipt ? [context.owner composerAttachmentNodeCountForElement:context.retainedElement] : -1;
     BOOL wrote = IMInstallClipboardProvider(context.lease, IMAttachmentClipboardPayload(context.pasteboard, attachments[index]), NO);
     if (!wrote) {
         if (context.onFailure) context.onFailure(@"附件填入失败，草稿已保留");
@@ -6109,6 +5331,7 @@ static void IMReplayAttachmentsAtIndex(pid_t pid, NSArray<InputMirrorAttachment 
         if (requiresTargetReceipt) {
             context.writeDraft.attachmentAwaitingReceipt = attachments[index];
             context.writeDraft.attachmentReceiptBaseline = baseline;
+            context.writeDraft.attachmentReceiptContainerCount = baselineContainerCount;
             context.writeDraft.attachmentReceiptProvider = context.lease.lastIssuedProvider;
         }
         [context.owner postSyncKey:kVK_ANSI_V flags:kCGEventFlagMaskCommand pid:pid];
@@ -6172,7 +5395,9 @@ static void IMReplayAttachmentsToPid(pid_t pid, IMAttachmentReplayContext *conte
     BOOL hadPending = self.hasLocalEditsPendingSync || attachmentsToFlush.count > 0 || ![text isEqualToString:(self.lastSyncedToTargetText ?: @"")];
     if (!hadPending) self.pendingTxDiagnostic = nil;
     InputMirrorDraft *owned = self.unsyncedDrafts[[self currentDraftKey] ?: @""];
-    BOOL canFlush=!owned.unverifiedWritePending && !owned.writeVerifiedRevisionID && hadPending && ![self isSyncCurrentlyInFlight] && ![self pendingSubmissionForCurrentPayload] && self.targetElement && self.targetPID>0;
+    BOOL skipRepeatFailedDismiss = self.dismissFlushFailedForCurrentRevision;
+    self.dismissFlushFailedForCurrentRevision = NO;
+    BOOL canFlush=!skipRepeatFailedDismiss && !owned.unverifiedWritePending && !owned.writeVerifiedRevisionID && hadPending && ![self isSyncCurrentlyInFlight] && ![self pendingSubmissionForCurrentPayload] && self.targetElement && self.targetPID>0;
     if (hadPending) [self saveCurrentDraftIfNeeded];
     self.suppressResignSync = YES;
     self.inPreviewSample = NO;
@@ -6403,11 +5628,15 @@ static void IMReplayAttachmentsToPid(pid_t pid, IMAttachmentReplayContext *conte
     context:(IMAttachmentReplayContext *)context isCurrent:(BOOL (^)(void))isCurrent
     polls:(NSUInteger)polls completion:(void (^)(IMAXSubmitResult))completion {
     if(context.cleaned)return;
+    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+    if(!context.submitReadyDeadline)context.submitReadyDeadline=now+1.2;
+    if(now>=context.submitReadyDeadline){completion(IMAXSubmitDisabled);return;}
     IMAXSubmitResult result=[self requestSyncSubmission:(__bridge AXUIElementRef)element pid:pid window:window];
     if (context.cleaned) return;
-    if(result==IMAXSubmitDisabled && polls>0) {
+    NSTimeInterval remaining=context.submitReadyDeadline-NSProcessInfo.processInfo.systemUptime;
+    if(result==IMAXSubmitDisabled && polls>0 && remaining>0) {
         self.syncAttachmentContext.disabledSubmitPolls++;
-        IMScheduleSyncStep(context, 0.06, isCurrent, ^{
+        IMScheduleSyncStep(context, MIN(0.06,remaining), isCurrent, ^{
             [self requestReadySyncSubmission:element pid:pid window:window context:context isCurrent:isCurrent polls:polls - 1 completion:completion];
         });
     } else completion(result);
@@ -6476,6 +5705,13 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
 - (BOOL)submissionWasConsumedForDraft:(InputMirrorDraft *)draft {
     IMAXSubmissionReader *reader = [self submissionAXReader];
     reader.ackDiagnostic = [self newAckDiagnosticForDraft:draft source:self.ackTraceSource];
+    NSMutableSet *labels = [NSMutableSet setWithSet:draft.confirmedChips ?: NSSet.set];
+    [labels addObjectsFromArray:draft.confirmedChipAliases.allKeys ?: @[]];
+    for (NSArray<NSString *> *aliases in draft.confirmedChipAliases.allValues)
+        [labels addObjectsFromArray:aliases];
+    for (InputMirrorAttachment *attachment in draft.attachments)
+        if (attachment.displayName.length) [labels addObject:attachment.displayName];
+    reader.submittedControlLabels = labels;
     id candidate = [self readbackElementForSubmission:draft reader:reader];
     BOOL result = NO;
     if (candidate) result = [self ackElementWasConsumed:candidate submitted:draft.text
@@ -6528,11 +5764,16 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
     return YES;
 }
 - (void)activateSyncTarget:(AXUIElementRef)element pid:(pid_t)pid {
+    if (self.panel.isKeyWindow) [self.panel resignKeyWindow];
     [[NSRunningApplication runningApplicationWithProcessIdentifier:pid] activateWithOptions:NSApplicationActivateIgnoringOtherApps];
     AXUIElementSetAttributeValue(element, kAXFocusedAttribute, kCFBooleanTrue);
 }
 - (NSString *)readSyncText:(AXUIElementRef)element {
     return [self readSyncText:element error:NULL];
+}
+- (NSInteger)composerAttachmentNodeCountForElement:(id)element {
+    if (!element || CFGetTypeID((__bridge CFTypeRef)element) != AXUIElementGetTypeID()) return -1;
+    return IMAXComposerAttachmentNodeCount((__bridge AXUIElementRef)element);
 }
 - (NSString *)readSyncText:(AXUIElementRef)element error:(AXError *)error {
     id current = [self resolvedSyncInput:(__bridge id)element pid:self.targetPID window:self.targetWindow];
@@ -6575,8 +5816,8 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
 - (BOOL)writeSyncText:(NSString *)text element:(AXUIElementRef)element {
     return AXUIElementSetAttributeValue(element, kAXValueAttribute, (__bridge CFStringRef)text) == kAXErrorSuccess;
 }
-- (void)postSyncKey:(CGKeyCode)key flags:(CGEventFlags)flags pid:(pid_t)pid { IMSendKeyToPid(pid, key, flags); }
-- (void)postSyncText:(NSString *)text asKeyCodes:(BOOL)keyCodes pid:(pid_t)pid { IMSendUnicodeTextToPidEx(pid, text, keyCodes); }
+- (void)postSyncKey:(CGKeyCode)key flags:(CGEventFlags)flags pid:(pid_t)pid { [self recordInputEvent:@{@"source":@"sync_post"}];IMSendKeyToPid(pid,key,flags); }
+- (void)postSyncText:(NSString *)text asKeyCodes:(BOOL)keyCodes pid:(pid_t)pid { [self recordInputEvent:@{@"source":@"sync_post"}];IMSendUnicodeTextToPidEx(pid,text,keyCodes); }
 - (NSPasteboard *)syncPasteboard { return NSPasteboard.generalPasteboard; }
 // One short literal fits the existing Unicode event's UTF-16 buffer. Native command
 // triggers, line breaks, control characters and active compositions need an AX whole-text write.
@@ -6677,10 +5918,11 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
 - (void)failSyncWithMessage:(NSString *)message {
     IMAttachmentReplayContext *trace = self.syncAttachmentContext;
     trace.txOutcome = trace.submissionDispatched ? @"PARKED_UNCONFIRMED" :
-        [message containsString:@"未定位"] ? @"FAIL_FOCUS_UNRESOLVED" : [message containsString:@"窗口"] ? @"FAIL_WINDOW_MISMATCH" :
+        [message containsString:@"未定位"] ? @"FAIL_FOCUS_UNRESOLVED" : [message containsString:@"目标窗口已切换"] ? @"FAIL_WINDOW_MISMATCH" :
         [message containsString:@"无法读取"] ? @"FAIL_PRE_PASTE_READ_ERROR" : [message containsString:@"剪贴板"] ? @"FAIL_CLIPBOARD_CHANGED" :
         [message containsString:@"发送按钮"] ? @"FAIL_SUBMIT_NOT_DISPATCHED" : [message isEqual:@"填入失败，草稿已保留"] ? @"FAIL_PASTEBOARD_WRITE" : @"FAIL_WRITE_UNVERIFIED";
     if (self.syncAttachmentContext.submissionDispatched && self.syncInFlight) message = IMUnconfirmedSubmissionMessage;
+    self.dismissFlushFailedForCurrentRevision = [trace.txEntry isEqualToString:@"dismiss_flush"] && !trace.submissionDispatched;
     self.explicitlyDismissedUntilUserAction = NO;
     self.sendCloseCooldownUntil = 0;
     [self clearDismissedElement];
@@ -6700,7 +5942,7 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
     }
     self.syncStatusMessage = message;
     self.syncAttachmentContext.lastSyncFailureCode=[message isEqualToString:IMUnconfirmedSubmissionMessage]?@"submission-unconfirmed":
-        [message containsString:@"窗口"]?@"target-window-changed":[message containsString:@"剪贴板"]?@"clipboard-changed":
+        [message containsString:@"目标窗口已切换"]?@"target-window-changed":[message containsString:@"剪贴板"]?@"clipboard-changed":
         [message containsString:@"发送按钮"]?@"submit-disabled":[message containsString:@"填入"]?@"write-unconfirmed":@"sync-interrupted";
     [self recordSyncDiagnostic:@"fail-reason" value:0];
     [self updateHeaderSummaryLabelForText:self.textView.string];
@@ -6797,12 +6039,20 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
         if (!isCurrent()) return NO;
         id currentInput = [self resolvedSyncInput:context.retainedElement pid:pid window:expectedWindow];
         if (!currentInput) {
-            if (context.phase == IMSyncFocusing && context.focusRetryCount++ < 2) {
+            if (context.phase == IMSyncFocusing && context.focusRetryCount++ < 3) {
                 id candidate = IMAXResolveSyncTargetInput(pid, context.retainedElement, expectedWindow,
                     self.targetDraftContextKey, self.cachedWorkspaceRoot, [self submissionAXReader]);
                 if (candidate) {
                     context.retainedElement = candidate;
                     [self activateSyncTarget:(__bridge AXUIElementRef)candidate pid:pid];
+                } else if (context.retainedElement) {
+                    AXUIElementRef retained = (__bridge AXUIElementRef)context.retainedElement;
+                    [self activateSyncTarget:retained pid:pid];
+                    if (context.focusRetryCount >= 2 &&
+                        CFGetTypeID((__bridge CFTypeRef)context.retainedElement) == AXUIElementGetTypeID() &&
+                        IMAxIsEditableElement(retained)) {
+                        AXUIElementPerformAction(retained, kAXPressAction);
+                    }
                 }
                 context.focusRetryPending = YES;
                 return NO;
@@ -6856,9 +6106,9 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
             IMScheduleSyncStep(context,0,hasFocus,^{
             if (shouldSend) {
                 context.phase = IMSyncSubmitting;
-                [self requestReadySyncSubmission:context.retainedElement pid:pid window:expectedWindow context:context isCurrent:hasFocus polls:4 completion:^(IMAXSubmitResult requested) {
+                [self requestReadySyncSubmission:context.retainedElement pid:pid window:expectedWindow context:context isCurrent:hasFocus polls:20 completion:^(IMAXSubmitResult requested) {
                     if(requested!=IMAXSubmitDispatched) {
-                        [self failSyncWithMessage:@"已填入原框 · 发送按钮未启用，草稿已保留"];
+                        [self failSyncWithMessage:requested==IMAXSubmitDisabled ? @"已填入原框 · 发送按钮未就绪，草稿已保留" : @"已填入原框 · 未定位发送按钮，草稿已保留"];
                         return;
                     }
                     context.phase = IMSyncConfirmingSend;
@@ -6889,6 +6139,7 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
         AXUIElementSetMessagingTimeout(target, kMirrorAXFlushTimeoutSeconds);
         AXError readError = kAXErrorSuccess;
         context.prePasteText = [[self readSyncText:target error:&readError] copy];
+        BOOL prePasteWasPlaceholder = self.syncReadWasPlaceholder;
         [self noteTxReadback:context.prePasteText error:readError payload:text context:context];
         context.txPrePasteBucket = context.txReadback;
         InputMirrorDraft *draft = context.writeDraft;
@@ -6973,22 +6224,116 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
         }
         // A mixed message must not leave a body Cmd+V queued when its first attachment is published.
         BOOL directBody = text.length && (targetedWrite || (context.attachments.count && !forceKeystrokes));
-        if (!forceKeystrokes && (!requiresNativePaste || directBody) && !context.explicitRecovery && [self canWriteSyncValue:target]) {
+        void (^runClipboardWrite)(void) = ^{
+            if (!forceKeystrokes && text.length && !IMMayPublishClipboard(context, [self syncPasteboard])) {
+                [self failSyncWithMessage:IMOutstandingClipboardMessage];
+                return;
+            }
+            void (^writePayload)(void) = ^{
+                if (!forceKeystrokes && text.length > 0) {
+                    // A single paste preserves Chinese, emoji, newlines and long text in Electron editors.
+                    if (![self pasteSyncText:text pid:pid context:context]) {
+                        if (!context.cleaned) [self failSyncWithMessage:@"填入失败，草稿已保留"];
+                        return;
+                    }
+                } else if (forceKeystrokes) {
+                    context.pasteAttemptPlan = @"keystroke_handoff";
+                    [self noteWriteAttempt:context route:@"keystroke-handoff" payload:YES];
+                    NSUInteger loc = triggerLocation;
+                    if (loc == NSNotFound || loc >= text.length) {
+                        InputMirrorSkillTrigger trigger = InputMirrorParseSkillTrigger(text, NSMakeRange(text.length, 0), NULL);
+                        if (trigger.active) loc = trigger.tokenRange.location;
+                    }
+                    if (loc != NSNotFound && loc < text.length) {
+                        [self postSyncText:[text substringToIndex:loc] asKeyCodes:NO pid:pid];
+                        [self postSyncText:[text substringWithRange:NSMakeRange(loc, 1)] asKeyCodes:NO pid:pid];
+                        IMScheduleSyncStep(context, 0.055, isCurrent, ^{
+                            [self postSyncText:[text substringFromIndex:loc + 1] asKeyCodes:NO pid:pid];
+                            IMScheduleSyncStep(context, 0.1, isCurrent, ^{
+                                BOOL confirmed = autoConfirmSelection && loc + 1 < text.length;
+                                void (^completeHandoff)(void) = ^{
+                                if (confirmed) {
+                                    if (!hasFocus()) return;
+                                    [self postSyncKey:kVK_Return flags:0 pid:pid];
+                                    // Commands such as /new may replace the editor. Keep recovery history,
+                                    // but never auto-restore the submitted command into a new empty chat.
+                                    [self captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:YES];
+                                    [self clearDraftForKey:draftKey];
+                                    // Retain staged attachments, but never re-save the consumed command with them.
+                                    [self resetEditorBufferAfterSend];
+                                }
+                                [self finalizeSyncTransaction:context phase:IMSyncCommitted];
+                                self.hasLocalEditsPendingSync = !confirmed;
+                                self.syncStatusMessage = confirmed ? @"已交给原生菜单 · 历史可恢复" : @"已转到原输入框，草稿已保留";
+                                [self updateHeaderSummaryLabelForText:text];
+                                IMCleanupAttachmentReplay(context);
+                                };
+                                if (confirmed) {
+                                    [self verifySyncText:text element:context.retainedElement context:context isCurrent:hasFocus attempts:8 completion:completeHandoff];
+                                } else completeHandoff();
+                            });
+                        });
+                        return;
+                    }
+                }
+                // Read back after paste settles. Retry reads only; never replay a paste or Return blindly.
+                [self verifySyncText:text element:context.retainedElement context:context isCurrent:hasFocus attempts:11 completion:finish];
+            };
+            if (context.prePasteText.length && !prePasteWasPlaceholder) {
+                context.didIssuePrePasteClear = YES;
+                [self noteWriteAttempt:context route:@"clear" payload:NO];
+                [self postSyncKey:kVK_ANSI_A flags:kCGEventFlagMaskCommand pid:pid];
+                IMScheduleSyncStep(context, 0.02, hasFocus, ^{
+                    [self postSyncKey:kVK_Delete flags:0 pid:pid];
+                    [self afterVerifiedClear:context checks:4 isCurrent:hasFocus completion:writePayload];
+                });
+            } else writePayload();
+        };
+        BOOL allowAXDirectWrite = !self.targetRejectedAXDirectWrite || targetedWrite;
+        BOOL canFallbackFromAXToPaste = !targetedWrite;
+        if (!forceKeystrokes && (!requiresNativePaste || directBody) && !context.explicitRecovery &&
+            allowAXDirectWrite && [self canWriteSyncValue:target]) {
+            BOOL wrote = [self writeSyncText:text element:target];
+            if (!wrote && canFallbackFromAXToPaste) {
+                self.targetSupportsLiveAXWrite = NO;
+                self.targetRejectedAXDirectWrite = YES;
+                runClipboardWrite();
+                return;
+            }
             context.pasteRoute = @"ax-value";
             context.pasteAttemptPlan = @"ax_value";
             [self noteWriteAttempt:context route:context.pasteRoute payload:YES];
-            [self writeSyncText:text element:target];
-            [self verifySyncText:text element:context.retainedElement context:context isCurrent:hasFocus attempts:11 completion:finish];
+            if (canFallbackFromAXToPaste) {
+                [self verifyAXDirectWriteText:text element:context.retainedElement context:context isCurrent:hasFocus
+                                     attempts:2 prePasteText:context.prePasteText prePastePlaceholder:prePasteWasPlaceholder
+                                   completion:finish onUnsupported:^{
+                    self.targetSupportsLiveAXWrite = NO;
+                    self.targetRejectedAXDirectWrite = YES;
+                    context.writeDraft.unverifiedWritePending = NO;
+                    context.writeDraft.payloadWriteAttempted = NO;
+                    context.writeDraft.writeAttemptedRevisionID = 0;
+                    context.writeDraft.writeAttemptedPayload = nil;
+                    context.pasteRoute = nil;
+                    context.pasteAttemptPlan = nil;
+                    runClipboardWrite();
+                }];
+            } else {
+                [self verifySyncText:text element:context.retainedElement context:context isCurrent:hasFocus attempts:11 completion:finish];
+            }
             return;
         }
         if (directBody) {
-            BOOL empty = !context.prePasteText.length || self.syncReadWasPlaceholder;
+            BOOL empty = !context.prePasteText.length || prePasteWasPlaceholder;
             BOOL selection = [self canWriteSyncSelection:target] &&
                 [self selectCompleteSyncText:empty ? @"" : context.prePasteText element:target];
             BOOL literal = !selection && empty && [self canTypeSingleSyncLiteral:text] &&
                 [(__bridge id)self.targetElement isEqual:context.retainedElement] &&
                 (!targetedWrite || [prior.element isEqual:context.retainedElement]) && [self syncInputIsFocused:target pid:pid];
             if (!selection && !literal) {
+                if (canFallbackFromAXToPaste) {
+                    runClipboardWrite();
+                    return;
+                }
                 [self failSyncWithMessage:IMManualHandoffMessage];
                 return;
             }
@@ -7000,69 +6345,45 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
             [self verifySyncText:text element:context.retainedElement context:context isCurrent:hasFocus attempts:11 completion:finish];
             return;
         }
-        if (!forceKeystrokes && text.length && !IMMayPublishClipboard(context, [self syncPasteboard])) {
-            [self failSyncWithMessage:IMOutstandingClipboardMessage];
+        runClipboardWrite();
+    });
+}
+
+- (void)verifyAXDirectWriteText:(NSString *)text element:(id)element context:(IMAttachmentReplayContext *)context
+                      isCurrent:(BOOL (^)(void))isCurrent attempts:(NSUInteger)attempts
+                   prePasteText:(NSString *)prePasteText prePastePlaceholder:(BOOL)prePastePlaceholder
+                     completion:(void (^)(void))completion onUnsupported:(void (^)(void))onUnsupported {
+    context.phase = IMSyncVerifyingWrite;
+    IMScheduleSyncStep(context, 0.08, isCurrent, ^{
+        AXError readError = kAXErrorSuccess;
+        NSString *readBack = [self readSyncText:(__bridge AXUIElementRef)element error:&readError];
+        [self noteTxReadback:readBack error:readError payload:text context:context];
+        if (readError == kAXErrorSuccess && !self.syncReadWasPlaceholder &&
+            IMNativeChipTextMatches(text, readBack, self.confirmedChipSet, self.confirmedChipAliases)) {
+            context.txWriteVerified = YES;
+            self.lastObservedNativeInputText = readBack;
+            self.lastObservedNativeInputContext = self.targetDraftContextKey;
+            [self settleClipboardText:readBack pid:context.txPID window:context.expectedWindow element:element
+                scope:context.txContextKey key:context.draftKey];
+            [self recordSyncDiagnostic:@"write-verified" value:(NSInteger)readBack.length];
+            completion(); return;
+        }
+        if (attempts > 1) {
+            [self verifyAXDirectWriteText:text element:element context:context isCurrent:isCurrent
+                                 attempts:attempts - 1 prePasteText:prePasteText prePastePlaceholder:prePastePlaceholder
+                               completion:completion onUnsupported:onUnsupported];
             return;
         }
-        void (^writePayload)(void) = ^{
-            if (!forceKeystrokes && text.length > 0) {
-                // A single paste preserves Chinese, emoji, newlines and long text in Electron editors.
-                if (![self pasteSyncText:text pid:pid context:context]) {
-                    if (!context.cleaned) [self failSyncWithMessage:@"填入失败，草稿已保留"];
-                    return;
-                }
-            } else if (forceKeystrokes) {
-                context.pasteAttemptPlan = @"keystroke_handoff";
-                [self noteWriteAttempt:context route:@"keystroke-handoff" payload:YES];
-                NSUInteger loc = triggerLocation;
-                if (loc == NSNotFound || loc >= text.length) {
-                    InputMirrorSkillTrigger trigger = InputMirrorParseSkillTrigger(text, NSMakeRange(text.length, 0), NULL);
-                    if (trigger.active) loc = trigger.tokenRange.location;
-                }
-                if (loc != NSNotFound && loc < text.length) {
-                    [self postSyncText:[text substringToIndex:loc] asKeyCodes:NO pid:pid];
-                    [self postSyncText:[text substringWithRange:NSMakeRange(loc, 1)] asKeyCodes:NO pid:pid];
-                    IMScheduleSyncStep(context, 0.055, isCurrent, ^{
-                        [self postSyncText:[text substringFromIndex:loc + 1] asKeyCodes:NO pid:pid];
-                        IMScheduleSyncStep(context, 0.1, isCurrent, ^{
-                            BOOL confirmed = autoConfirmSelection && loc + 1 < text.length;
-                            void (^completeHandoff)(void) = ^{
-                            if (confirmed) {
-                                if (!hasFocus()) return;
-                                [self postSyncKey:kVK_Return flags:0 pid:pid];
-                                // Commands such as /new may replace the editor. Keep recovery history,
-                                // but never auto-restore the submitted command into a new empty chat.
-                                [self captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:YES];
-                                [self clearDraftForKey:draftKey];
-                                // Retain staged attachments, but never re-save the consumed command with them.
-                                [self resetEditorBufferAfterSend];
-                            }
-                            [self finalizeSyncTransaction:context phase:IMSyncCommitted];
-                            self.hasLocalEditsPendingSync = !confirmed;
-                            self.syncStatusMessage = confirmed ? @"已交给原生菜单 · 历史可恢复" : @"已转到原输入框，草稿已保留";
-                            [self updateHeaderSummaryLabelForText:text];
-                            IMCleanupAttachmentReplay(context);
-                            };
-                            if (confirmed) {
-                                [self verifySyncText:text element:context.retainedElement context:context isCurrent:hasFocus attempts:8 completion:completeHandoff];
-                            } else completeHandoff();
-                        });
-                    });
-                    return;
-                }
-            }
-            // Read back after paste settles. Retry reads only; never replay a paste or Return blindly.
-            [self verifySyncText:text element:context.retainedElement context:context isCurrent:hasFocus attempts:11 completion:finish];
-        };
-        if (context.prePasteText.length && !self.syncReadWasPlaceholder) {
-            context.didIssuePrePasteClear = YES;
-            [self noteWriteAttempt:context route:@"clear" payload:NO];
-            [self postSyncKey:kVK_ANSI_A flags:kCGEventFlagMaskCommand pid:pid];
-            IMScheduleSyncStep(context, 0.02, hasFocus, ^{
-                [self postSyncKey:kVK_Delete flags:0 pid:pid];
-                [self afterVerifiedClear:context checks:4 isCurrent:hasFocus completion:writePayload];
-            });
-        } else writePayload();
+        // Electron/Chromium editors often advertise AXValue as settable but silently ignore writes.
+        // If synchronous AXValue write left the field completely unchanged, fall back to clipboard paste.
+        BOOL unchanged = (readError == kAXErrorSuccess) &&
+            ((prePastePlaceholder && (self.syncReadWasPlaceholder || !readBack.length)) ||
+             (!prePastePlaceholder && [readBack isEqualToString:(prePasteText ?: @"")]));
+        if (unchanged && onUnsupported) {
+            onUnsupported();
+            return;
+        }
+        [self verifySyncText:text element:element context:context isCurrent:isCurrent attempts:9 completion:completion];
     });
 }
 
@@ -7129,6 +6450,8 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
     if (!self.inPreviewSample && self.textView.string.length > 0) {
         [self captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:YES];
     }
+    [self persistInputEventRecords];
+    [self.historyStore flushPendingWritesAndWait];
 }
 
 - (NSString * _Nullable)matchingUnsentHistoryIDForText:(NSString *)text bundleID:(NSString *)bundleID appName:(NSString *)appName {
@@ -7143,7 +6466,7 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
             sameApp = [appName.lowercaseString isEqualToString:entry.appName.lowercaseString];
         }
         if (!sameApp) continue;
-        if ([IMCompactHistoryNoWhitespace(entry.text) isEqualToString:normTarget]) {
+        if ([[entry compactHistoryText] isEqualToString:normTarget]) {
             return entry.identifier;
         }
     }
@@ -7160,12 +6483,15 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
     [self.historyStore load]; self.mutableHistoryEntries=self.historyStore.entries;
 }
 - (void)saveHistoryToDisk {
-    if (![self.historyStore save]) {
-        self.countLabel.stringValue=@"输入历史保存失败，草稿仍保留在当前会话";
-        self.countLabel.toolTip=self.historyStore.lastSaveError.localizedDescription;
-        if (self.onHistorySaveError) self.onHistorySaveError(self.historyStore.lastSaveError);
-    }
+    __weak typeof(self) weakSelf=self;
+    [self.historyStore saveAsynchronouslyWithCompletion:^(NSError *error){
+        InputMirrorController *owner=weakSelf;if(!owner || !error)return;
+        owner.countLabel.stringValue=@"输入历史保存失败，草稿仍保留在当前会话";
+        owner.countLabel.toolTip=error.localizedDescription;
+        if(owner.onHistorySaveError)owner.onHistorySaveError(error);
+    }];
 }
+
 - (NSUInteger)pruneExpiredHistoryEntriesWithReferenceTime:(NSTimeInterval)nowEpoch {
     NSUInteger removed=[self.historyStore pruneWithReferenceTime:nowEpoch];
     if (removed) { [self saveHistoryToDisk]; [self refreshHistoryQuickPillAppearance]; if (self.historyPanel.visible) [self rebuildHistoryPanelRows]; }
@@ -7260,6 +6586,7 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
 }
 
 - (void)captureCurrentInputToHistoryAsSent:(BOOL)wasSent markUnreadAlert:(BOOL)markAlert endSession:(BOOL)endSession {
+    [self.historySaveDebounceTimer invalidate];self.historySaveDebounceTimer=nil;
     if (self.inPreviewSample) return;
     NSString *current = self.textView.string ?: self.mirroredText ?: @"";
     if (!IMHasMeaningfulDraftText(current)) {
@@ -7636,6 +6963,7 @@ static const NSUInteger kHistoryMaxVisibleRows = 5;
 }
 
 - (void)showHistoryPanel {
+    if(self.historySaveDebounceTimer.isValid)[self captureCurrentInputToHistoryAsSent:NO markUnreadAlert:NO endSession:NO];
     if (!self.panel.visible) {
         [self showPanelAndFocus:YES];
     }

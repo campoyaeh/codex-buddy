@@ -132,6 +132,7 @@ FOUNDATION_EXPORT NSRect ClampRectToVisibleFrame(NSRect rect, NSRect visible);
 FOUNDATION_EXPORT NSRect DefaultFrameForScreen(NSScreen *screen);
 
 @interface InputMirrorHistoryEntry (Serialization)
+- (NSString *)compactHistoryText;
 - (NSDictionary *)toDictionary;
 + (instancetype)fromDictionary:(NSDictionary *)dictionary;
 @end
@@ -187,6 +188,7 @@ FOUNDATION_EXPORT BOOL IMAXPressEditMenuItem(pid_t pid, AXUIElementRef input, id
 FOUNDATION_EXPORT BOOL IMAXPressEditMenuItemDetailed(pid_t pid, AXUIElementRef input, id window, BOOL paste, BOOL *attempted);
 FOUNDATION_EXPORT IMAXSubmitResult IMAXPressSubmitButtonDetailed(pid_t pid, AXUIElementRef element, id window, NSMutableDictionary *diagnostic);
 FOUNDATION_EXPORT IMAXSubmitResult IMAXPressSubmitButton(pid_t pid, AXUIElementRef expectedElement, id expectedWindow);
+FOUNDATION_EXPORT NSInteger IMAXComposerAttachmentNodeCount(AXUIElementRef expectedElement);
 FOUNDATION_EXPORT NSString *IMAXDraftContextKey(pid_t pid, AXUIElementRef element);
 FOUNDATION_EXPORT NSString *IMAXDraftContextKeyInWorkspace(pid_t pid, AXUIElementRef element, NSString *workspace);
 FOUNDATION_EXPORT NSString *IMAXDraftContextKeyForMetadata(NSString *bundle, pid_t pid, NSString *document, NSString *windowTitle, NSString *webURL, NSString *webTitle, NSString *workspace);
@@ -208,7 +210,14 @@ FOUNDATION_EXPORT AXUIElementRef IMAXCopyResolvedTargetInputInWorkspace(pid_t pi
 @interface IMAXSubmissionReader : NSObject
 @property(nonatomic, strong) NSMutableDictionary *ackDiagnostic;
 @property(nonatomic, copy) NSString *submittedText;
+@property(nonatomic, copy) NSSet<NSString *> *submittedControlLabels;
 @property(nonatomic) BOOL codexComposer;
+// Submit transport IO; production traversal is shared with isolated AX fixtures.
+- (BOOL)isSubmitElement:(id)element;
+- (BOOL)submitWindowMatches:(id)window pid:(pid_t)pid;
+- (BOOL)submitInputIsFocused:(id)element pid:(pid_t)pid;
+- (NSArray *)submitActionsForElement:(id)element error:(AXError *)error;
+- (AXError)performSubmitPress:(id)element;
 - (IMAXSubmissionEmptyState *)emptyStateForElement:(id)element;
 - (id)attribute:(CFStringRef)attribute ofElement:(id)element error:(AXError *)error;
 - (id)focusedElementForPID:(pid_t)pid error:(AXError *)error;
@@ -247,6 +256,10 @@ FOUNDATION_EXPORT NSDictionary *IMAXNotificationResults(AXError (^registrar)(CFS
 @interface InputMirrorController (WorkspaceObservationIO)
 - (NSRunningApplication *)frontmostWorkspaceApplication;
 - (BOOL)canObserveExternalFocus;
+// Called only for external key events after the global monitor's synthetic-event filter.
+- (void)handleExternalKeyDownEvent:(NSEvent *)event;
+- (void)handleExternalMouseDownEvent:(NSEvent *)event;
+- (NSInteger)composerAttachmentNodeCountForElement:(id)element;
 @end
 
 @interface InputMirrorController (ClipboardRecovery)
@@ -256,3 +269,8 @@ FOUNDATION_EXPORT NSDictionary *IMAXNotificationResults(AXError (^registrar)(CFS
 - (BOOL)syncTargetProcessIsTerminated:(pid_t)pid;
 - (void)checkRetainedClipboardTargetTermination;
 @end
+
+// Select-only composer comboboxes are controls; editable comboboxes remain competing inputs.
+FOUNDATION_EXPORT BOOL IMAXComposerComboIsEditable(id editable, id selection);
+
+FOUNDATION_EXPORT IMAXSubmitResult IMAXPressSubmitButtonUsingReader(pid_t pid, id input, id window, IMAXSubmissionReader *reader, NSMutableDictionary *diagnostic);
