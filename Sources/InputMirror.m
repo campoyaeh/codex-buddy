@@ -5035,20 +5035,21 @@ static BOOL IMRestoreClipboardLease(IMPasteboardLease *lease, BOOL manual) {
 
 static BOOL IMClipboardTargetMatches(IMPasteboardLease *lease, pid_t pid, id window, id element, NSString *scope, NSString *key);
 
+// Retaining the user's snapshot is separate from blocking a subsequent paste.
+// Apply the same bounded drain rule before target checks and before publication;
+// otherwise a scope change can make the release path permanently unreachable.
+static BOOL IMClipboardLeaseNeedsIsolation(IMPasteboardLease *lease) {
+    if (!IMClipboardLeaseCurrent(lease) || (!lease.unsettled && !lease.taintedByPriorUnsettledPaste)) return NO;
+    return !(lease.neutralizedMatchingText && !lease.hasAttachments && lease.lastIssuedAt > 0 &&
+        (NSProcessInfo.processInfo.systemUptime - lease.lastIssuedAt) > 15.0);
+}
+
 // An old queued Cmd+V resolves the pasteboard when its target eventually runs.
 // Publishing a second window's draft could therefore paste it into the first.
 static BOOL IMMayPublishClipboard(IMAttachmentReplayContext *context, NSPasteboard *board) {
     if (!board) return NO;
     IMPasteboardLease *previous = IMClipboardLeases()[board.name];
-    if (previous == context.lease || !IMClipboardLeaseCurrent(previous) ||
-        (!previous.unsettled && !previous.taintedByPriorUnsettledPaste)) return YES;
-    // A neutralized text paste whose target already confirmed matching text cannot remain queued indefinitely.
-    if (previous.neutralizedMatchingText && !previous.hasAttachments && previous.lastIssuedAt > 0 &&
-        (NSProcessInfo.processInfo.systemUptime - previous.lastIssuedAt) > 15.0) {
-        previous.unsettled = NO;
-        previous.taintedByPriorUnsettledPaste = NO;
-        return YES;
-    }
+    if (previous == context.lease || !IMClipboardLeaseNeedsIsolation(previous)) return YES;
     // Retrying a suspended paste is an explicit action on the exact original editor.
     // An invalidated event may still be queued briefly, and empty bodies cannot identify attachments.
     BOOL recoveryProviderSafe = !previous.lastIssuedProvider.invalidated ||
@@ -5073,7 +5074,7 @@ static BOOL IMBindAttachmentReplay(IMAttachmentReplayContext *context, NSPastebo
     lease.baselineChangeCount = board.changeCount;
     lease.ownedChangeCount = inherited ? previous.ownedChangeCount : -1;
     lease.originalSnapshot = inherited ? previous.originalSnapshot : IMSnapshotPasteboard(board);
-    lease.taintedByPriorUnsettledPaste = inherited && (previous.unsettled || previous.taintedByPriorUnsettledPaste);
+    lease.taintedByPriorUnsettledPaste = inherited && IMClipboardLeaseNeedsIsolation(previous);
     if (inherited) {
         lease.lastProvider = previous.lastProvider;
         previous.lastProvider = nil;
@@ -6156,15 +6157,15 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
         }
         NSPasteboard *sendBoard = [self syncPasteboard];
         IMPasteboardLease *prior = sendBoard ? IMClipboardLeases()[sendBoard.name] : nil;
-        BOOL retainedPaste = IMClipboardLeaseCurrent(prior) && (prior.unsettled || prior.taintedByPriorUnsettledPaste);
+        BOOL retainedPaste = IMClipboardLeaseNeedsIsolation(prior);
         if (retainedPaste && !IMClipboardTargetMatches(prior, pid, expectedWindow, context.retainedElement,
-                context.txContextKey, draftKey)) {
+                context.txContextKey, draftKey) && !prior.neutralizedMatchingText) {
             self.retainedClipboardLease = prior;
             IMNeutralizeClipboardLease(prior, YES);
             [self failSyncWithMessage:IMOutstandingClipboardMessage];
             return;
         }
-        if (retainedPaste) self.retainedClipboardLease = prior;
+        if (IMClipboardLeaseCurrent(prior)) self.retainedClipboardLease = prior;
         if (!self.syncReadWasPlaceholder)
             [self settleClipboardText:context.prePasteText pid:pid window:expectedWindow element:context.retainedElement
                 scope:context.txContextKey key:draftKey];
@@ -6223,7 +6224,8 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
             }
         }
         // A mixed message must not leave a body Cmd+V queued when its first attachment is published.
-        BOOL directBody = text.length && (targetedWrite || (context.attachments.count && !forceKeystrokes));
+        BOOL priorTextSnapshot = IMClipboardLeaseCurrent(prior) && prior.neutralizedMatchingText && !prior.hasAttachments;
+        BOOL directBody = text.length && (targetedWrite || (!forceKeystrokes && (priorTextSnapshot || context.attachments.count)));
         void (^runClipboardWrite)(void) = ^{
             if (!forceKeystrokes && text.length && !IMMayPublishClipboard(context, [self syncPasteboard])) {
                 [self failSyncWithMessage:IMOutstandingClipboardMessage];

@@ -2134,7 +2134,9 @@ static int CheckClipboardReadRaces(void) {
 static int CheckConsecutiveClipboardWrites(void) {
     NSString *first = @"[MIRROR-TEST] first message";
     for (NSString *mode in @[@"AX-before", @"AX-after", @"selection-before", @"selection-after",
-                             @"text-before", @"text-after", @"manual-multiline", @"other-window"]) {
+                             @"text-before", @"text-after", @"manual-multiline", @"other-window",
+                             @"cross-AX-before", @"cross-AX-after", @"scope-AX-before", @"scope-AX-after",
+                             @"cross-selection-before", @"cross-selection-after"]) {
         NSString *second = [mode hasPrefix:@"text"] ? @"第二条🐱" : @"[MIRROR-TEST] 第二条 🐱\n保留完整的第二行";
         NativeQueuedPasteProbe *p = (id)InjectionFixtureForClass(NativeQueuedPasteProbe.class, first);
         p.targetBundleID = @"com.openai.codex"; p.targetAppName = @"Codex";
@@ -2149,19 +2151,20 @@ static int CheckConsecutiveClipboardWrites(void) {
         p.nativeValue = first;
         VERIFY(R11WaitForSync(p) && p.sentRecords == 1 && p.targetElement == NULL);
         VERIFY([p hasRetainedUserClipboardToRestore] && [BoardText(p) isEqual:@""]);
-        BOOL crossTarget = [mode isEqual:@"other-window"];
+        BOOL crossTarget = [mode isEqual:@"other-window"] || [mode hasPrefix:@"cross-"];
         p.targetElement = (AXUIElementRef)CFRetain((__bridge CFTypeRef)originalElement);
         p.targetWindow = crossTarget ? @"another fixture window" : firstWindow; p.focusedWindow = p.targetWindow;
         if (crossTarget) p.targetDraftContextKey = @"v2|medium|com.openai.codex|window:other";
+        if ([mode hasPrefix:@"scope-"]) p.targetDraftContextKey = @"v2|weak|com.openai.codex|pid:999999";
         p.nativeValue = @""; p.textView.string = second;
         p.textView.selectedRange = NSMakeRange(second.length, 0);
         [p textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:p.textView]];
         NSUInteger baseWrites = p.recipientWrites;
         p.deliverDuringWrite = YES; p.deliverAfterWrite = [mode hasSuffix:@"after"];
-        p.acceptsAXWrite = [mode hasPrefix:@"AX"]; p.acceptsSelectionWrite = [mode hasPrefix:@"selection"];
+        p.acceptsAXWrite = [mode containsString:@"AX"]; p.acceptsSelectionWrite = [mode containsString:@"selection"];
         p.acceptsPaste = YES; p.acceptsTextEvents = YES;
         [p syncAndSend]; VERIFY(R11WaitForSync(p));
-        if (crossTarget || [mode isEqual:@"manual-multiline"]) {
+        if ([mode isEqual:@"other-window"] || [mode isEqual:@"manual-multiline"]) {
             VERIFY(p.recipientWrites == baseWrites && p.pasteKeys == 1 && p.dispatchedPresses == 1);
             VERIFY(!p.selectionKeys && !p.deleteKeys && !p.returnKeys && [p.textView.string isEqual:second] &&
                    [p.unsyncedDrafts[p.currentDraftKey].text isEqual:second]);
@@ -2195,7 +2198,54 @@ static int CheckConsecutiveClipboardWrites(void) {
         }
         [p.privateBoard releaseGlobally];
     }
-    printf("R12 consecutive sends: old paste physically reads the named board before and after a new direct write; cross-window publication blocked\n");
+    printf("R12 consecutive sends: queued old reads remain empty before/after direct writes, including changed scope/window; fresh clipboard publication blocked\n");
+    return 0;
+}
+
+static int CheckExpiredClipboardIsolation(void) {
+    NSString *first = @"[MIRROR-TEST] completed first message";
+    NSString *second = @"[MIRROR-TEST] 第二条 🐱\n完整换行正文";
+    for (NSString *mode in @[@"same", @"weak-scope", @"other-window", @"AX-only", @"new-owner", @"unmatched"]) {
+        NativeClipboardLeaseProbe *p = ClipboardFixture(first);
+        BOOL unmatched = [mode isEqual:@"unmatched"];
+        p.acceptsPaste = !unmatched;
+        id original = (__bridge id)p.targetElement, originalWindow = p.targetWindow;
+        [p syncAndSend]; VERIFY(R11WaitForSync(p));
+        IMPasteboardLease *lease = p.retainedClipboardLease;
+        VERIFY(p.pasteKeys == 1 && p.sentRecords == (unmatched ? 0 : 1));
+        VERIFY(lease.neutralizedMatchingText == !unmatched && !lease.hasAttachments);
+        lease.lastIssuedAt = NSProcessInfo.processInfo.systemUptime - 20.;
+        BOOL newOwner = [mode isEqual:@"new-owner"];
+        if (newOwner) {
+            NativeClipboardLeaseProbe *next = ClipboardFixture(second);
+            [next.privateBoard releaseGlobally]; next.privateBoard = p.privateBoard;
+            p = next; original = (__bridge id)p.targetElement; originalWindow = p.targetWindow;
+        }
+        [p clearTargetElement];
+        p.targetElement = (AXUIElementRef)CFRetain((__bridge CFTypeRef)original);
+        p.targetWindow = [mode isEqual:@"other-window"] ? @"expired second window" : originalWindow;
+        p.focusedWindow = p.targetWindow;
+        if (![mode isEqual:@"same"]) p.targetDraftContextKey = @"v2|weak|com.openai.codex|pid:999999";
+        p.nativeValue = @""; p.textView.string = second;
+        p.textView.selectedRange = NSMakeRange(second.length, 0);
+        [p textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:p.textView]];
+        p.acceptsAXWrite = [mode isEqual:@"AX-only"] || newOwner;
+        p.acceptsPaste = YES;
+        NSUInteger sent = p.sentRecords, submitted = p.dispatchedPresses;
+        [p syncAndSend]; VERIFY(R11WaitForSync(p));
+        if (unmatched) {
+            VERIFY(p.sentRecords == sent && p.pasteKeys == 1 && !p.selectionKeys && !p.deleteKeys);
+            VERIFY([p.textView.string isEqual:second] && [p.syncStatusMessage isEqual:IMOutstandingClipboardMessage]);
+        } else {
+            VERIFY(p.sentRecords == sent + 1 && p.dispatchedPresses == submitted + 1 && !p.returnKeys);
+            VERIFY(p.pasteKeys == (newOwner ? 0 : [mode isEqual:@"AX-only"] ? 1 : 2));
+            VERIFY([p.nativeValue isEqual:second] && !p.textView.string.length && !p.sentBeforeReadback);
+        }
+        VERIFY([p hasRetainedUserClipboardToRestore] && [BoardText(p) isEqual:@""]);
+        VERIFY([p restoreRetainedUserClipboard] && [BoardText(p) isEqual:@"original user clipboard"]);
+        [p.privateBoard releaseGlobally];
+    }
+    printf("Clipboard isolation expiry: completed paste -> 20s -> same/weak/changed-window next send; AX-only preserves original snapshot; unmatched paste stays blocked\n");
     return 0;
 }
 
@@ -2349,6 +2399,25 @@ static InputMirrorAttachment *ClipboardAttachment(NSString *root, NSUInteger wid
 static int CheckClipboardAttachments(NSString *root) {
     InputMirrorAttachment *first = ClipboardAttachment(root, 2), *second = ClipboardAttachment(root, 3);
     InputMirrorAttachment *file = ClipboardAttachment(root, 0);
+    // An expired completed text paste must not force manual recovery before a mixed message.
+    NativeClipboardLeaseProbe *mixedNext = ClipboardFixture(@"[MIRROR-TEST] preceding text");
+    mixedNext.acceptsPaste = YES;
+    id original = (__bridge id)mixedNext.targetElement, originalWindow = mixedNext.targetWindow;
+    [mixedNext syncAndSend]; VERIFY(R11WaitForSync(mixedNext) && mixedNext.sentRecords == 1);
+    VERIFY(mixedNext.retainedClipboardLease.neutralizedMatchingText);
+    mixedNext.retainedClipboardLease.lastIssuedAt = NSProcessInfo.processInfo.systemUptime - 20.;
+    mixedNext.targetElement = (AXUIElementRef)CFRetain((__bridge CFTypeRef)original);
+    mixedNext.targetWindow = originalWindow; mixedNext.focusedWindow = originalWindow;
+    mixedNext.targetDraftContextKey = @"v2|weak|com.openai.codex|pid:999999";
+    mixedNext.nativeValue = @""; mixedNext.textView.string = @"[MIRROR-TEST] next image and text";
+    [mixedNext textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:mixedNext.textView]];
+    mixedNext.acceptsAXWrite = YES; mixedNext.readAttachments = YES;
+    [mixedNext.pendingAttachmentList addObject:first];
+    [mixedNext syncAndSend]; VERIFY(R11WaitForSync(mixedNext));
+    VERIFY(mixedNext.sentRecords == 2 && mixedNext.dispatchedPresses == 2 && mixedNext.deliveredAttachments.count == 1);
+    VERIFY(!mixedNext.pendingAttachmentList.count && !mixedNext.textView.string.length && !mixedNext.returnKeys);
+    VERIFY(![mixedNext hasRetainedUserClipboardToRestore] && [BoardText(mixedNext) isEqual:@"original user clipboard"]);
+    [mixedNext.privateBoard releaseGlobally];
     for (NSString *mode in @[@"unread", @"manager-first", @"manager-last", @"only", @"single-manager", @"single-mixed", @"mixed", @"mixed-file"]) {
         BOOL only = [mode isEqual:@"only"], unread = [mode isEqual:@"unread"], withFile = [mode isEqual:@"mixed-file"];
         NSUInteger count = only || [mode hasPrefix:@"single-"] ? 1 : 2;
@@ -2369,6 +2438,16 @@ static int CheckClipboardAttachments(NSString *root) {
             VERIFY([p hasRetainedUserClipboardToRestore]);
             NSData *untouched = [p.privateBoard dataForType:NSPasteboardTypePNG];
             VERIFY([NSBitmapImageRep imageRepWithData:untouched].pixelsWide == 2);
+            p.retainedClipboardLease.lastIssuedAt = NSProcessInfo.processInfo.systemUptime - 20.;
+            NativeClipboardLeaseProbe *next = ClipboardFixture(@"[MIRROR-TEST] next target after unresolved image");
+            [next.privateBoard releaseGlobally]; next.privateBoard = p.privateBoard;
+            next.targetWindow = @"unresolved image next window"; next.focusedWindow = next.targetWindow;
+            next.targetDraftContextKey = @"v2|medium|com.openai.codex|window:unresolved-image-next";
+            next.latestLocalRevisionContextKey = next.targetDraftContextKey;
+            next.acceptsPaste = YES;
+            [next syncAndSend]; VERIFY(R11WaitForSync(next));
+            VERIFY(!next.pasteKeys && !next.selectionKeys && !next.deleteKeys && !next.submissionRequests);
+            VERIFY([next.syncStatusMessage isEqual:IMOutstandingClipboardMessage] && next.textView.string.length);
         } else if (p.managerOnlyAttachment) {
             NSUInteger consumedByTarget = p.managerOnlyAttachment - 1;
             VERIFY(p.managerReads == 1 && p.attachmentTypes.count == p.managerOnlyAttachment);
@@ -2459,7 +2538,7 @@ static int CheckClipboardAttachments(NSString *root) {
 }
 
 static int CheckClipboardMatrix(NSString *root) {
-    return CheckLateClipboardAndSubmit() || CheckClipboardReadRaces() || CheckConsecutiveClipboardWrites() || CheckClipboardTransfers() ||
+    return CheckLateClipboardAndSubmit() || CheckClipboardReadRaces() || CheckConsecutiveClipboardWrites() || CheckExpiredClipboardIsolation() || CheckClipboardTransfers() ||
            CheckClipboardNewUserCopy() || CheckClipboardTermination() || CheckClipboardAttachments(root);
 }
 
