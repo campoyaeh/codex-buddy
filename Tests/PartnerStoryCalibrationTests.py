@@ -66,7 +66,7 @@ class AuthoredGeometryTests(unittest.TestCase):
         self.assertEqual(int(orange[int(cell.shape[0]*.8):].sum()),0)
         self.assertIn('without any floor cones',r['sourceAuthoring'])
 
-class TenSecondStoryTests(unittest.TestCase):
+class FiveSecondStoryTests(unittest.TestCase):
     def test_all_active_sources_have_distinct_drawings_and_matching_resting_geometry(self):
         from story_motion.painted import ART
         from story_motion.measurements import validate_drawing_sizes, check_role_stance
@@ -100,16 +100,15 @@ class TenSecondStoryTests(unittest.TestCase):
         name='motion-foreman-bell'
         spec=json.loads((folder/'motion-manifest.json').read_text())[name]
         atlas=np.array(Image.open(folder/(name+'.webp')).convert('RGBA'))
-        # The outer brass-colored wave extends beyond the dome to its right.
-        counts=[]
-        for tick in range(178,188):
-            row,col=divmod(spec['schedule'][tick],spec['cols'])
-            arc=atlas[row*128+96:row*128+122,col*160+120:col*160+127]
-            red,green,blue,alpha=arc.astype(int).transpose((2,0,1))
-            counts.append(np.count_nonzero((alpha>=190)&(red>160)&(red>green+32)&(green>blue+45)))
-        self.assertTrue(all(n==0 for n in counts[:3]+counts[7:]),counts)
-        self.assertTrue(all(n>3 for n in counts[3:7]),counts)
-        self.assertGreater(counts[5],counts[3])
+        # In the approved rig the quiet brass arc becomes visible just after
+        # the second strike at 3.59 s, above and to the right of the dome.
+        active = []
+        for tick, cell in enumerate(spec['schedule']):
+            row, col = divmod(cell, spec['cols'])
+            arc = atlas[row*128+106:row*128+114, col*160+123:col*160+130]
+            if (arc[:, :, 3] > 30).sum() >= 3:
+                active.append(tick)
+        self.assertEqual(active, list(range(174, 192)))
 
     def test_return_key_camera_rejects_the_previous_jump_and_measures_every_active_cell(self):
         from story_motion.measurements import validate_return_key_camera
@@ -165,6 +164,29 @@ class TenSecondStoryTests(unittest.TestCase):
             matching=(np.abs(pixels[:,:3]-reference[ink,:3]).max(1)<=10)&(pixels[:,3]>230)
             if matching.mean()>.85:active.append(tick)
         self.assertEqual(active,[163,164,165])
+
+    def test_pompom_layers_preserve_the_face_at_authored_poses(self):
+        from story_motion.painted import ART
+        name = 'motion-avatar_sunny-pompom'
+        plan = json.loads((ART/(name+'.json')).read_text())
+        rig = json.loads((ART.parent/'joint-tracks.json').read_text())[name]
+        directory = ROOT/'assets/avatars'
+        spec = json.loads((directory/'motion-manifest.json').read_text())[name]
+        w, h = plan['tile']
+        with Image.open(directory/(name+'.webp')) as image, Image.open(ART/(name+'.png')) as source:
+            atlas, paper = np.array(image.convert('RGBA')), np.array(source.convert('RGBA'))
+        for pose, sample in zip(rig['poses'], rig['frames']):
+            cx, cy, radius = plan['landmarks'][pose]['collar']
+            # Central face pixels are well inside the painted head. A mask that
+            # includes skin while removing the red yarn would erase these pixels.
+            face = np.s_[cy-radius:cy-4, cx-radius//3:cx+radius//3]
+            row, col = divmod(pose, plan['cols'])
+            original = paper[row*h:(row+1)*h, col*w:(col+1)*w][face]
+            row, col = divmod(spec['schedule'][2*sample], spec['cols'])
+            decoded = atlas[row*h:(row+1)*h, col*w:(col+1)*w][face]
+            opaque = original[:,:,3] > 230
+            self.assertGreater(opaque.sum(), 40, pose)
+            self.assertGreater((decoded[:,:,3][opaque] > 180).mean(), .9, pose)
 
     def test_parcel_pose_keeps_clear_space_beyond_the_boxes(self):
         from story_motion.painted import ART

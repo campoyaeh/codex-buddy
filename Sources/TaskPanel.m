@@ -1193,6 +1193,18 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     if (shouldRebuild) [self rebuild];
 }
 
+- (void)handleAntigravityNavigationResult:(BOOL)opened task:(NSDictionary *)task row:(NSView *)row conversationID:(NSString *)conversationID needsPermission:(BOOL)needsPermission {
+    if (opened) {
+        [self finishOpeningTask:task row:row opened:YES];
+        if (!self.removingTasks.count) [self rebuild];
+        return;
+    }
+    // Keep waiting/completed reminders intact when only the app opened or the
+    // conversation ID was copied; native view receipts or a later successful jump
+    // will dismiss the reminder once the user actually views the conversation.
+    [self copyAntigravitySearchID:conversationID permission:needsPermission rebuild:YES];
+}
+
 - (void)openAntigravityTask:(NSDictionary *)task row:(NSView *)row {
     if (self.navigatingAntigravity) return;
     NSString *conversationID = AntigravityConversationID(task[@"navigation_id"]) ?: AntigravityConversationID(task[@"id"]);
@@ -1223,16 +1235,12 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
                 }
                 if (!AXIsProcessTrusted()) {
                     finish();
-                    [self copyAntigravitySearchID:conversationID permission:YES rebuild:NO];
-                    [self finishOpeningTask:task row:row opened:YES];
-                    if (!self.removingTasks.count) [self rebuild];
+                    [self handleAntigravityNavigationResult:NO task:task row:row conversationID:conversationID needsPermission:YES];
                     return;
                 }
                 OpenAntigravityConversation(app,conversationID,^(BOOL opened) {
                     finish();
-                    if (!opened) [self copyAntigravitySearchID:conversationID permission:!AXIsProcessTrusted() rebuild:NO];
-                    [self finishOpeningTask:task row:row opened:YES];
-                    if (!self.removingTasks.count) [self rebuild];
+                    [self handleAntigravityNavigationResult:opened task:task row:row conversationID:conversationID needsPermission:!AXIsProcessTrusted()];
                 });
             });
         }];

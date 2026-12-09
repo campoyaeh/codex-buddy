@@ -1148,6 +1148,22 @@ int main(int argc, const char *argv[]) {
                     !AntigravityMatchesConversationURL(externalConversation,uuid) &&
                     !AntigravityMatchesConversationURL(localConversation,@"01234567-89ab-cdef-0123-456789abcdff"),
                     @"Acknowledge only a local Antigravity view displaying the exact target conversation");
+                // Failed Antigravity navigation or missing AX permission must preserve reminders instead of dismissing.
+                NSDictionary *agDoneTask = @{@"id":antigravityTask,@"provider":@"antigravity",@"source":@"Antigravity",@"turn":@"ag-turn-1",@"status":@"completed",@"title":@"反重力任务",@"navigation":@"application",@"app":@"Antigravity"};
+                controller.tasks = @[agDoneTask];
+                controller.collapsed = NO;
+                [controller rebuild];
+                [controller handleAntigravityNavigationResult:NO task:agDoneTask row:nil conversationID:uuid needsPermission:YES];
+                NSCAssert(controller.tasks.count == 1 && !controller.removingTasks.count && !ReadJSON(@"dismissed.json")[antigravityTask] &&
+                    controller.antigravityNeedsPermission && controller.antigravityNotice.length > 0,
+                    @"Antigravity fallback copy must keep the reminder undismissed when exact navigation did not succeed");
+                [controller handleAntigravityNavigationResult:YES task:agDoneTask row:nil conversationID:uuid needsPermission:NO];
+                NSCAssert([controller.removingTasks containsObject:antigravityTask], @"Verified Antigravity navigation must dismiss the reminder");
+                [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+                NSCAssert(!controller.tasks.count && [ReadJSON(@"dismissed.json")[antigravityTask] isEqual:DismissalKey(agDoneTask)],
+                    @"Verified Antigravity navigation must persist dismissal for that turn");
+                controller.antigravityNotice = nil;
+                controller.antigravityNeedsPermission = NO;
                 for (NSString *provider in @[@"claude",@"cursor",@"copilot",@"antigravity",@"gemini",@"windsurf",@"opencode",@"trae",@"codebuddy",@"qoder",@"qwencode",@"qianwen",@"deepseek",@"minimax",@"kimi"]) {
                     for (NSString *status in @[@"running",@"waiting",@"completed"]) {
                         NSString *taskID = [NSString stringWithFormat:@"%@:test-%@",provider,status];

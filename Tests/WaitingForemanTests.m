@@ -204,7 +204,7 @@ static void CheckWaitingForeman(void) {
         [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
     [(NSOperationQueue *)[stage valueForKey:@"decoder"] waitUntilAllOperationsAreFinished];
     NSCAssert([[stage valueForKey:@"timer"] isValid], @"animates when full sheet is ready and visible");
-    NSCAssert(stage.pairDuration>=8 && fabs(stage.pairDuration/stage.clipDuration-round(stage.pairDuration/stage.clipDuration))<.0001, @"automatic changes align to a full story cycle after at least eight seconds");
+    NSCAssert(fabs(stage.pairDuration-5)<.0001 && fabs(stage.clipDuration-5)<.0001, @"automatic changes align to one five-second story");
     CALayer *timingSprite = [stage valueForKey:@"spriteLayer"];
     [stage setValue:@([timingSprite convertTime:CACurrentMediaTime() fromLayer:nil]-.5) forKey:@"clipStart"];
     [stage automaticPair:nil];
@@ -272,8 +272,8 @@ static void CheckWaitingForeman(void) {
             NSUInteger cols=[spec[@"cols"] unsignedIntegerValue], rows=[spec[@"rows"] unsignedIntegerValue];
             NSArray *playback = PartnerPlaybackSchedule(spec);
             NSCAssert(schedule.count==240 && [playback isEqual:schedule] && frames.values.count==241 &&
-                      fabs(frames.duration-10)<.0001 && fabs(stage.pairDuration-10)<.0001,
-                      @"all five two-second phases play once before the next story");
+                      fabs(frames.duration-5)<.0001 && fabs(stage.pairDuration-5)<.0001,
+                      @"all five one-second phases play once before the next story");
             NSCAssert([PoseChanges(playback) isEqual:PoseChanges(schedule)] && [playback.firstObject isEqual:@0] &&
                       [playback.lastObject isEqual:@0], @"every authored pose change survives in the same order");
             NSUInteger longest = 0, head = 0, tail = 0, run = 0; NSNumber *previousCell = nil;
@@ -285,7 +285,7 @@ static void CheckWaitingForeman(void) {
             while (head<playback.count && [playback[head] isEqual:@0]) head++;
             while (tail<playback.count && [playback[playback.count-1-tail] isEqual:@0]) tail++;
             NSCAssert(longest<=8 && head+tail<=8, @"all holds including the loop seam fit eight ticks");
-            NSCAssert([spec[@"fps"] integerValue]==24 && cols==16 && rows>=1 && rows<=8 && [spec[@"cyclesPerPair"] integerValue]==1,@"formal story metadata");
+            NSCAssert([spec[@"fps"] integerValue]==48 && cols==16 && rows>=1 && rows<=8 && [spec[@"cyclesPerPair"] integerValue]==1,@"formal story metadata");
             for(NSUInteger tick=0;tick<playback.count;tick++) {
                 NSUInteger index=[playback[tick] unsignedIntegerValue];
                 NSRect expected=NSMakeRect((double)(index%cols)/cols,(double)(rows-1-index/cols)/rows,1./cols,1./rows);
@@ -357,10 +357,11 @@ static void CheckWaitingForeman(void) {
             [story installSheet:CFBridgingRelease(image)];
             CAKeyframeAnimation *a=[(CALayer *)[story valueForKey:@"spriteLayer"] animationForKey:@"frames"];
             NSArray *playback = PartnerPlaybackSchedule(story.storySpec);
-            NSCAssert(a.values.count==playback.count+1 && fabs(a.duration-playback.count/24.)<.0001,@"actual story follows its playback exposure table");
+            NSCAssert(a.values.count==playback.count+1 && fabs(a.duration-playback.count/[story.storySpec[@"fps"] doubleValue])<.0001,@"actual story follows its playback exposure table");
             if ([story.storySpec[@"cyclesPerPair"] isEqual:@1]) {
                 NSCAssert([playback isEqual:story.storySpec[@"schedule"]] && playback.count==240 &&
-                          fabs(a.duration-10)<.0001 && fabs(story.pairDuration-10)<.0001, @"the staged story lasts ten seconds in its normal player");
+                          a.preferredFrameRateRange.preferred==[story.storySpec[@"fps"] floatValue] &&
+                          fabs(story.pairDuration-a.duration)<.0001, @"the staged story completes one cycle in its normal player");
             }
             for (NSUInteger tick=0; tick<playback.count; tick++) {
                 NSUInteger index=[playback[tick] unsignedIntegerValue];
@@ -369,7 +370,7 @@ static void CheckWaitingForeman(void) {
                 NSCAssert(NSEqualRects([a.values[tick] rectValue],expected),@"story exposure samples the correct authored cell");
             }
         }
-        puts("Story fixtures passed: ImageIO decode, complete 24fps scheduling and per-tick atlas correspondence");
+        puts("Story fixtures passed: ImageIO decode, complete authored scheduling and per-tick atlas correspondence");
     }
     NSCAssert(!PartnerClipSpec(@"motion-foreman-jump")[@"schedule"] &&
               [PartnerClipSpec(@"motion-foreman-patrol-legacy")[@"fps"] integerValue]==60,
@@ -403,7 +404,7 @@ static void CheckWaitingForeman(void) {
         CALayer *actor=[preview valueForKey:@"spriteLayer"];
         CAKeyframeAnimation *animation=(id)[actor animationForKey:@"frames"];
         NSUInteger ticks = PartnerPlaybackSchedule(PartnerClipSpec([preview valueForKey:@"displayedClip"])).count;
-        NSCAssert(animation.values.count==ticks+1 && fabs(animation.duration-ticks/24.)<.0001,@"real settings preview builder uses story player");
+        NSCAssert(animation.values.count==ticks+1 && fabs(animation.duration-ticks/48.)<.0001,@"real settings preview builder uses story player");
         [actor removeAllAnimations];actor.contentsRect=[animation.values[(animation.values.count-1)*2/3] rectValue];
         SaveForemanView(content.view,[proof stringByAppendingPathComponent:@"设置动画预览离屏.png"]);
         NSPopUpButton *picker=nil;
@@ -414,7 +415,7 @@ static void CheckWaitingForeman(void) {
         NSCAssert([preview.mascotID isEqual:@"avatar_bear"] && [previewOwner.settings[@"mascotID"] isEqual:@"avatar_sunny"],@"offscreen preview selection remains temporary");
         [preview removeFromSuperview];
     }
-    puts("Foreman rooftop passed: exterior geometry, original list height, folded tasks, selection, 13 actors, 27 authored stories, 240 ticks at 24fps + historical fallback, timer and hide/show");
+    puts("Foreman rooftop passed: exterior geometry, original list height, folded tasks, selection, 13 actors, 27 authored stories, 240 ticks at 48fps + historical fallback, timer and hide/show");
 }
 
 static void PumpPartnerPreview(NSTimeInterval duration) {

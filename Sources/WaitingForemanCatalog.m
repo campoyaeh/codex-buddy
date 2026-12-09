@@ -6,7 +6,8 @@ NSArray<NSNumber *> *PartnerPlaybackSchedule(NSDictionary *spec) {
     NSArray<NSNumber *> *source = spec[@"schedule"];
     if (!source) return nil;
     BOOL authoredStory = source.count >= 228 && source.count <= 252 &&
-        (!spec[@"fps"] || [spec[@"fps"] isEqual:@24]) &&
+        (!spec[@"fps"] || [spec[@"fps"] isEqual:@24] ||
+         ([spec[@"fps"] isEqual:@48] && source.count == 240)) &&
         (!spec[@"cyclesPerPair"] || [spec[@"cyclesPerPair"] isEqual:@1]) &&
         [source.firstObject isEqual:@0] && [source.lastObject isEqual:@0];
     NSUInteger firstHold = 0;

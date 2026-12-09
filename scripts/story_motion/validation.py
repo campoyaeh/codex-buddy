@@ -1,10 +1,11 @@
 """Read back the actual active disk resources after atomic manifest replacement."""
+import hashlib
 import json
 from pathlib import Path
 import numpy as np
 from PIL import Image
 from .measurements import image_defects
-from .beats import STORY_TICKS, check_exposures
+from .beats import FPS, STORY_TICKS, check_exposures
 
 def displayed(a):
     alpha=a[:,:,3:4].astype(np.uint16)
@@ -43,12 +44,13 @@ def validate_disk(output,catalog,*,selection=None,expected_ticks=STORY_TICKS):
     humans={f'motion-{role}-{clip}' for role,clips in catalog.items() if role.startswith('avatar_') and role!='avatar_foldcat' for clip in clips}
     assert len(humans)==12
     humans &= expected
+    fps = FPS if expected_ticks == STORY_TICKS else 24
     matte_checks={}
     for key,spec in manifest.items():
         rows=spec['rows'];schedule=spec['schedule'];w,h=(250,200) if key in humans else (160,128)
         assert type(rows) is int and 1<=rows<=8
         assert type(spec['cols']) is int and spec['cols']==16
-        assert type(spec['fps']) is int and spec['fps']==24
+        assert type(spec['fps']) is int and spec['fps']==fps
         cycles=1 if expected_ticks==STORY_TICKS else 2
         assert type(spec['cyclesPerPair']) is int and spec['cyclesPerPair']==cycles
         assert len(schedule)==expected_ticks and schedule[0]==0 and schedule[-1]==0
@@ -65,7 +67,16 @@ def validate_disk(output,catalog,*,selection=None,expected_ticks=STORY_TICKS):
                 intro=np.array(image.convert('RGBA'))
             assert np.array_equal(intro[:,:,3],first[:,:,3]) and np.array_equal(displayed(intro),displayed(first)),key+' intro differs'
         if expected_ticks==STORY_TICKS:
-            matte_checks[key]=validate_mattes(scheduled_cells(atlas,spec,w,h),key)
-    summary={'activeAtlases':len(expected),'activeHumanIntros':len(humans),'roles':len({key.rsplit('-',1)[0] for key in expected}),'fps':24,'scheduleLength':expected_ticks,'cyclesPerPair':cycles,'diskReadback':'PASS'}
+            cells = scheduled_cells(atlas, spec, w, h)
+            # Decode visible pixels so duplicate cells with different indices
+            # or different RGB behind alpha zero cannot inflate the count.
+            visible = set()
+            for cell in cells.values():
+                sample = cell.copy()
+                sample[sample[:, :, 3] == 0] = 0
+                visible.add(hashlib.sha256(sample.tobytes()).digest())
+            assert len(visible) >= 100, (key, 'too few distinct visible drawings', len(visible))
+            matte_checks[key]=validate_mattes(cells,key)
+    summary={'activeAtlases':len(expected),'activeHumanIntros':len(humans),'roles':len({key.rsplit('-',1)[0] for key in expected}),'fps':fps,'scheduleLength':expected_ticks,'cyclesPerPair':cycles,'diskReadback':'PASS'}
     print('DISK_VALIDATION '+json.dumps(summary),flush=True)
     return dict(summary,matteChecks=matte_checks)

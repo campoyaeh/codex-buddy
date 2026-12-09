@@ -206,12 +206,14 @@ FOUNDATION_EXPORT AXUIElementRef IMAXCopyResolvedTargetInputInWorkspace(pid_t pi
 @property(nonatomic, copy) NSString *rejectCode;
 @property(nonatomic) AXError axError;
 @property(nonatomic) BOOL consumed;
+@property(nonatomic) BOOL emptyParagraphLF;
 @end
 @interface IMAXSubmissionReader : NSObject
 @property(nonatomic, strong) NSMutableDictionary *ackDiagnostic;
 @property(nonatomic, copy) NSString *submittedText;
 @property(nonatomic, copy) NSSet<NSString *> *submittedControlLabels;
 @property(nonatomic) BOOL codexComposer;
+@property(nonatomic) BOOL allowNonCodexEmptyParagraphLF;
 // Submit transport IO; production traversal is shared with isolated AX fixtures.
 - (BOOL)isSubmitElement:(id)element;
 - (BOOL)submitWindowMatches:(id)window pid:(pid_t)pid;

@@ -39,7 +39,7 @@
     "apps": [
       "Antigravity"
     ],
-    "mode": "事件接入"
+    "mode": "原生任务 + 事件"
   },
   {
     "id": "gemini",

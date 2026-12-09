@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import json
 import shutil
 from pathlib import Path
@@ -737,6 +738,758 @@ class IntegrationTests(unittest.TestCase):
         um.tick()
         ids_after = {t['id'] for t in p.read_json(self.data / 'snapshot.json')['tasks']}
         self.assertNotIn('deepseek:session-desktop', ids_after)
+
+    def test_cospan_subtasks_merge_into_antigravity_parent_via_bare_caller_session_id(self):
+        import task_monitor as tm
+        codex_db = self.home / '.codex/state_5.sqlite'
+        codex_db.parent.mkdir(parents=True, exist_ok=True)
+        rollout_qa = self.home / '.codex/rollout-qa.jsonl'
+        rollout_qa.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 'turn-qa'}}) + '\n'
+        )
+        rollout_rev = self.home / '.codex/rollout-rev.jsonl'
+        rollout_rev.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 'turn-rev'}}) + '\n'
+        )
+        now = int(p.time.time())
+        with sqlite3.connect(codex_db) as con:
+            con.execute(
+                "CREATE TABLE threads (id TEXT, name TEXT, title TEXT, cwd TEXT, rollout_path TEXT, "
+                "archived INTEGER, thread_source TEXT, attached_thread_parent_id TEXT, updated_at INTEGER)"
+            )
+            con.execute(
+                "INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)",
+                ('codex-child-qa', '[任务] 独立五维 QA', '[任务] 独立五维 QA', '/tmp/SmartBiz',
+                 str(rollout_qa), 0, 'user', None, now),
+            )
+            con.execute(
+                "INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)",
+                ('codex-child-rev', '[角色] 独立冷酷终审', '[角色] 独立冷酷终审', '/tmp/SmartBiz',
+                 str(rollout_rev), 0, 'user', None, now),
+            )
+        state_file = self.home / '.cospan/trajectories/SmartBiz-agy/state.json'
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({
+            'jobs': [
+                {'id': 'codex-261208063345-5b8ea2', 'target': 'codex', 'status': 'running',
+                 'model': 'gpt-6.1-sol', 'cwd': '/tmp/SmartBiz',
+                 'caller_host': None, 'caller_session_id': 'agy-parent-1',
+                 'conversation_id': 'codex-child-qa', 'started_at': '2026-12-08T06:33:45Z'},
+                {'id': 'codex-261208063400-1cecc2', 'target': 'codex', 'status': 'done',
+                 'model': 'gpt-6.1-sol', 'cwd': '/tmp/SmartBiz',
+                 'caller_host': 'antigravity', 'caller_session_id': 'agy-parent-1',
+                 'conversation_id': 'codex-child-rev', 'started_at': '2026-12-08T06:34:00Z'},
+                {'id': 'dsh-261208063410-abcdef', 'target': 'dsh', 'status': 'running',
+                 'model': 'deepseek-flash', 'cwd': '/tmp/SmartBiz',
+                 'caller_host': None, 'caller_session_id': 'agy-parent-1',
+                 'conversation_id': 'session-dsh-sub', 'started_at': '2026-12-08T06:34:10Z'},
+            ]
+        }))
+        bridge.receive('antigravity', 'PreInvocation', {
+            'conversationId': 'agy-parent-1', 'lastUserInput': '/gemini-multi-agent-rd 修复功能',
+            'workspacePaths': ['/tmp/SmartBiz'],
+        }, self.data)
+        dsh_dir = self.home / '.dsh/storages/session_projcache/sessions'
+        dsh_dir.mkdir(parents=True, exist_ok=True)
+        (dsh_dir / 'session-dsh-sub.json').write_text(json.dumps({
+            'record': {'rows': {
+                'title': {'val': 'QA 子任务'},
+                'turnBoundary': {'val': {'openTurnStartSeq': 1, 'lastTurn': 1}},
+            }}
+        }))
+        codex_mon = tm.Monitor(data=self.data, database=codex_db)
+        um = p.UnifiedMonitor(self.data, codex=codex_mon, home=self.home)
+        um.tick()
+        snap = p.read_json(self.data / 'snapshot.json')
+        self.assertEqual([t['id'] for t in snap['tasks']], ['antigravity:agy-parent-1'])
+        subs = snap['tasks'][0].get('subtasks', [])
+        self.assertEqual({s['id'] for s in subs}, {'codex-child-qa', 'codex-child-rev', 'deepseek:session-dsh-sub'})
+        by_id = {s['id']: s for s in subs}
+        self.assertEqual(by_id['codex-child-qa']['status'], 'running')
+        self.assertEqual(by_id['codex-child-rev']['status'], 'completed')
+        self.assertEqual(by_id['deepseek:session-dsh-sub']['status'], 'running')
+
+        hist_parent = next(h for h in snap['history'] if h['id'] == 'antigravity:agy-parent-1')
+        self.assertEqual({s['id'] for s in hist_parent.get('subtasks', [])},
+                         {'codex-child-qa', 'codex-child-rev', 'deepseek:session-dsh-sub'})
+        self.assertNotIn('codex-child-qa', [h['id'] for h in snap['history']])
+
+    def test_cospan_fallback_never_attaches_subtask_under_another_cospan_subtask(self):
+        import task_monitor as tm
+        codex_db = self.home / '.codex/state_5.sqlite'
+        codex_db.parent.mkdir(parents=True, exist_ok=True)
+        rollout_a = self.home / '.codex/rollout-sub-a.jsonl'
+        rollout_a.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 'turn-a'}}) + '\n'
+        )
+        now = int(p.time.time())
+        with sqlite3.connect(codex_db) as con:
+            con.execute(
+                "CREATE TABLE threads (id TEXT, name TEXT, title TEXT, cwd TEXT, rollout_path TEXT, "
+                "archived INTEGER, thread_source TEXT, attached_thread_parent_id TEXT, updated_at INTEGER)"
+            )
+            con.execute(
+                "INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)",
+                ('codex-cospan-child', '[任务] Codex 质检子任务', '[任务] Codex 质检子任务', '/tmp/SmartBiz',
+                 str(rollout_a), 0, 'user', None, now + 10),
+            )
+        state_file = self.home / '.cospan/trajectories/SmartBiz-fb/state.json'
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({
+            'jobs': [
+                {'id': 'codex-261208063345-aaa111', 'target': 'codex', 'status': 'running',
+                 'model': 'gpt-6.1-sol', 'cwd': '/tmp/SmartBiz',
+                 'caller_host': None, 'caller_session_id': 'agy-parent-2',
+                 'conversation_id': 'codex-cospan-child', 'started_at': '2026-12-08T06:33:45Z'},
+                {'id': 'dsh-261208063350-bbb222', 'target': 'dsh', 'status': 'running',
+                 'model': 'deepseek-flash', 'cwd': '/tmp/SmartBiz',
+                 'caller_host': None, 'caller_session_id': None,
+                 'conversation_id': 'session-dsh-fallback', 'started_at': '2026-12-08T06:33:50Z'},
+            ]
+        }))
+        bridge.receive('antigravity', 'PreInvocation', {
+            'conversationId': 'agy-parent-2', 'lastUserInput': '/gemini-multi-agent-rd 联调',
+            'workspacePaths': ['/tmp/SmartBiz'],
+        }, self.data)
+        dsh_dir = self.home / '.dsh/storages/session_projcache/sessions'
+        dsh_dir.mkdir(parents=True, exist_ok=True)
+        (dsh_dir / 'session-dsh-fallback.json').write_text(json.dumps({
+            'record': {'rows': {
+                'title': {'val': 'Fallback QA'},
+                'turnBoundary': {'val': {'openTurnStartSeq': 1, 'lastTurn': 1}},
+            }}
+        }))
+        codex_mon = tm.Monitor(data=self.data, database=codex_db)
+        um = p.UnifiedMonitor(self.data, codex=codex_mon, home=self.home)
+        um.tick()
+        snap = p.read_json(self.data / 'snapshot.json')
+        self.assertEqual([t['id'] for t in snap['tasks']], ['antigravity:agy-parent-2'])
+        subs = snap['tasks'][0].get('subtasks', [])
+        self.assertEqual({s['id'] for s in subs}, {'codex-cospan-child', 'deepseek:session-dsh-fallback'})
+
+    def test_cospan_caller_host_isolation_ambiguity_and_chain_cycle_guards(self):
+        # 1. Host token parsing must not over-match arbitrary substrings.
+        self.assertEqual(p._caller_host_provider('codex-mcp-client'), 'codex')
+        self.assertEqual(p._caller_host_provider('antigravity'), 'antigravity')
+        self.assertEqual(p._caller_host_provider('not-codex'), '')
+
+        # 2. Explicit caller_host restricts matching strictly to that provider.
+        pool = {
+            'same-session': {'id': 'same-session', 'provider': 'codex', 'status': 'running', 'updated': 200},
+            'antigravity:same-session': {'id': 'antigravity:same-session', 'provider': 'antigravity', 'session': 'same-session', 'status': 'running', 'updated': 100},
+            'claude:same-session': {'id': 'claude:same-session', 'provider': 'claude', 'session': 'same-session', 'status': 'running', 'updated': 300},
+            'qianwen:acct:proj:same-session': {'id': 'qianwen:acct:proj:same-session', 'provider': 'qianwen', 'status': 'running', 'updated': 400},
+            'child-1': {'id': 'child-1', 'provider': 'codex', 'status': 'running', 'updated': 500},
+        }
+        updated_fn = lambda e: e.get('updated', 0)
+        # With caller_host=antigravity, picks antigravity:same-session even when bare Codex ID exists.
+        jobs = {'child-1': {'id': 'j1', 'caller_host': 'antigravity', 'caller_session_id': 'same-session', 'cwd': ''}}
+        self.assertEqual(p._find_cospan_parent('child-1', pool['child-1'], pool, jobs, {}, updated_fn), 'antigravity:same-session')
+
+        # When Antigravity parent is absent, must NOT fall back to claude:same-session, codex bare ID, or rollout owner.
+        pool_no_agy = {k: v for k, v in pool.items() if k != 'antigravity:same-session'}
+        self.assertIsNone(
+            p._find_cospan_parent('child-1', pool_no_agy['child-1'], pool_no_agy, jobs, {'j1': 'same-session'}, updated_fn)
+        )
+        # Even without caller_session_id, explicit caller_host=antigravity must reject Codex rollout owner.
+        jobs_host_only = {'child-1': {'id': 'j1', 'caller_host': 'antigravity', 'caller_session_id': '', 'cwd': ''}}
+        self.assertIsNone(
+            p._find_cospan_parent('child-1', pool_no_agy['child-1'], pool_no_agy, jobs_host_only, {'j1': 'same-session'}, updated_fn)
+        )
+        # With caller_host=codex (or empty), Codex rollout owner still resolves normally.
+        jobs_codex_host = {'child-1': {'id': 'j1', 'caller_host': 'codex-mcp-client', 'caller_session_id': '', 'cwd': ''}}
+        self.assertEqual(
+            p._find_cospan_parent('child-1', pool['child-1'], pool, jobs_codex_host, {'j1': 'same-session'}, updated_fn),
+            'same-session',
+        )
+
+        # Prefixed codex:<id> normalizes to bare Codex ID.
+        jobs_codex_prefixed = {'child-1': {'id': 'j2', 'caller_host': '', 'caller_session_id': 'codex:same-session', 'cwd': ''}}
+        self.assertEqual(p._find_cospan_parent('child-1', pool['child-1'], pool, jobs_codex_prefixed, {}, updated_fn), 'same-session')
+
+        # Unknown caller_host with multi-provider ambiguity refuses to guess by timestamp.
+        jobs_ambiguous = {'child-1': {'id': 'j3', 'caller_host': '', 'caller_session_id': 'same-session', 'cwd': ''}}
+        self.assertIsNone(p._find_cospan_parent('child-1', pool['child-1'], pool, jobs_ambiguous, {}, updated_fn))
+
+        # 3. Multi-level parent chain flattens to top-level root and cycles are rejected.
+        chain_pool = {
+            'antigravity:root': {'id': 'antigravity:root', 'provider': 'antigravity', 'session': 'root', 'status': 'running', 'updated': 10},
+            'mid': {'id': 'mid', 'provider': 'codex', 'status': 'running', 'updated': 20},
+            'leaf': {'id': 'leaf', 'provider': 'deepseek', 'status': 'running', 'updated': 30},
+            'cyc-a': {'id': 'cyc-a', 'provider': 'codex', 'status': 'running', 'updated': 40},
+            'cyc-b': {'id': 'cyc-b', 'provider': 'codex', 'status': 'running', 'updated': 50},
+        }
+        chain_jobs = {
+            'mid': {'id': 'j-mid', 'caller_host': 'antigravity', 'caller_session_id': 'root', 'cwd': ''},
+            'leaf': {'id': 'j-leaf', 'caller_host': 'codex', 'caller_session_id': 'mid', 'cwd': ''},
+            'cyc-a': {'id': 'j-ca', 'caller_host': 'codex', 'caller_session_id': 'cyc-b', 'cwd': ''},
+            'cyc-b': {'id': 'j-cb', 'caller_host': 'codex', 'caller_session_id': 'cyc-a', 'cwd': ''},
+        }
+        resolved = p._resolve_cospan_parents(chain_pool, chain_jobs, {}, updated_fn)
+        self.assertEqual(resolved.get('mid'), 'antigravity:root')
+        self.assertEqual(resolved.get('leaf'), 'antigravity:root')
+        self.assertNotIn('cyc-a', resolved)
+        self.assertNotIn('cyc-b', resolved)
+
+    def test_antigravity_pre_tool_use_matcher_and_pending_waiting_ledger(self):
+        events = setup.SPECS['antigravity'][0][2]
+        self.assertIn('PreToolUse', events)
+        merged = setup.merge_config({}, 'antigravity', 'antigravity', events, '/b/task_bridge.py', self.data)
+        pre_group = merged['ai-task-monitor']['PreToolUse'][0]
+        self.assertIn('ask_question', pre_group['matcher'])
+        self.assertIn('notify_user', pre_group['matcher'])
+        self.assertEqual(merged['ai-task-monitor']['PostToolUse'][0]['matcher'], '*')
+        self.assertEqual(merged, setup.merge_config(merged, 'antigravity', 'antigravity', events, '/b/task_bridge.py', self.data))
+
+        cid = 'ag-wait-1'
+        now = p.time.time()
+        started = bridge.receive('antigravity', 'PreInvocation', {'conversationId': cid, 'lastUserInput': '规划方案'}, self.data, now=now - 10)
+        self.assertEqual(started['status'], 'running')
+        # Ask question enters waiting with question kind
+        waiting1 = bridge.receive('antigravity', 'PreToolUse', {
+            'conversationId': cid,
+            'toolCall': {'id': 'call-q1', 'name': 'ask_question', 'args': {}},
+        }, self.data, now=now - 9)
+        self.assertEqual(waiting1['status'], 'waiting')
+        self.assertEqual(waiting1['waiting_kind'], 'question')
+        # Unrelated concurrent tool finishing must NOT clear pending question
+        still_waiting = bridge.receive('antigravity', 'PostToolUse', {
+            'conversationId': cid,
+            'toolCall': {'id': 'call-read', 'name': 'read_file', 'args': {}},
+        }, self.data, now=now - 8)
+        self.assertEqual(still_waiting['status'], 'waiting')
+        self.assertEqual(still_waiting['waiting_kind'], 'question')
+        # Matching tool finishing clears waiting back to running
+        resumed = bridge.receive('antigravity', 'PostToolUse', {
+            'conversationId': cid,
+            'toolCall': {'id': 'call-q1', 'name': 'ask_question', 'args': {}},
+        }, self.data, now=now - 7)
+        self.assertEqual(resumed['status'], 'running')
+        self.assertEqual(resumed['waiting_kind'], '')
+        # Second waiting in same conversation turn refreshes turn so old dismissal cannot swallow it
+        p.atomic_json(self.data / 'dismissed.json', {waiting1['id']: waiting1['turn']})
+        waiting2 = bridge.receive('antigravity', 'PreToolUse', {
+            'conversationId': cid,
+            'toolCall': {'id': 'call-a2', 'name': 'write_file', 'args': {'ArtifactMetadata': {'RequestFeedback': True}}},
+        }, self.data, now=now - 6)
+        self.assertEqual(waiting2['status'], 'waiting')
+        self.assertEqual(waiting2['waiting_kind'], 'approval')
+        self.assertNotEqual(waiting2['turn'], waiting1['turn'])
+        monitor = self.monitor()
+        self.assertIn(waiting2['id'], monitor.entries)
+        self.assertEqual(monitor.entries[waiting2['id']]['status'], 'waiting')
+        # Error Stop overrides fullyIdle=False
+        err_stop = bridge.receive('antigravity', 'Stop', {
+            'conversationId': cid, 'fullyIdle': False, 'terminationReason': 'USER_CANCELED',
+        }, self.data, now=now - 5)
+        self.assertEqual(err_stop['status'], 'stopped')
+
+    def test_antigravity_db_title_project_completion_and_error_guard(self):
+        database = self.home / '.gemini/antigravity/conversation_summaries.db'
+        database.parent.mkdir(parents=True, exist_ok=True)
+        ann_dir = self.home / '.gemini/antigravity/annotations'
+        ann_dir.mkdir(parents=True, exist_ok=True)
+        now = p.time.time()
+        mod_iso = datetime.fromtimestamp(now - 5, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id TEXT, title TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER, "
+                "last_modified_time TEXT, last_user_input_time TEXT, workspace_uris TEXT, source TEXT, "
+                "parent_conversation_id TEXT, nesting_depth INTEGER)"
+            )
+            con.executemany(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    ('cid-done', 'DB Fallback Title', 'CASCADE_RUN_STATUS_IDLE', 0, 0, mod_iso, mod_iso,
+                     '["file:///Users/dev/Codex%E4%BB%BB%E5%8A%A1%E7%AE%A1%E7%90%86%E5%99%A8"]', '', '', 0),
+                    ('cid-err', 'Errored Run', 'CASCADE_RUN_STATUS_IDLE', 0, 0, mod_iso, mod_iso, '[]', '', '', 0),
+                    ('cid-wait', 'Approval Task', 'CASCADE_RUN_STATUS_WAITING_FOR_USER', 1, 0, mod_iso, mod_iso, '[]', '', '', 0),
+                    ('cid-arch', 'Archived Task', 'CASCADE_RUN_STATUS_IDLE', 0, 0, mod_iso, mod_iso, '[]', '', '', 0),
+                ],
+            )
+        # Annotation title (with octal escape) takes priority over DB title and lastUserInput
+        (ann_dir / 'cid-done.pbtxt').write_text(
+            'title:"\\345\\217\\215\\351\\207\\215\\345\\212\\233\\344\\274\\230\\345\\214\\226"  '
+            f'last_user_view_time:{{seconds:{int(now - 100)}  nanos:0}}',
+            encoding='utf-8',
+        )
+        (ann_dir / 'cid-arch.pbtxt').write_text('title:"Archived Task"  archived:true', encoding='utf-8')
+        # Error transcript guards against false completion celebration
+        err_log = self.home / '.gemini/antigravity/brain/cid-err/.system_generated/logs/transcript.jsonl'
+        err_log.parent.mkdir(parents=True, exist_ok=True)
+        err_log.write_text(json.dumps({'type': 'ERROR_MESSAGE', 'status': 'ERROR', 'content': 'boom'}) + '\n', encoding='utf-8')
+
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'cid-done', 'lastUserInput': '请继续', 'fullyIdle': False}, self.data, now=now - 10)
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'cid-err', 'lastUserInput': '出错测试'}, self.data, now=now - 10)
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'cid-wait', 'lastUserInput': '等待审批'}, self.data, now=now - 10)
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'cid-arch', 'lastUserInput': '归档', 'fullyIdle': True}, self.data, now=now - 10)
+
+        monitor = self.monitor()
+        self.assertIn('antigravity:cid-done', monitor.entries)
+        self.assertEqual(monitor.entries['antigravity:cid-done']['status'], 'completed')
+        self.assertEqual(monitor.entries['antigravity:cid-done']['title'], '反重力优化')
+        self.assertEqual(monitor.entries['antigravity:cid-done']['project'], 'Codex任务管理器')
+        self.assertNotIn('antigravity:cid-err', monitor.entries)
+        self.assertIn('antigravity:cid-wait', monitor.entries)
+        self.assertEqual(monitor.entries['antigravity:cid-wait']['status'], 'waiting')
+        self.assertEqual(monitor.entries['antigravity:cid-wait']['waiting_kind'], 'approval')
+        self.assertNotIn('antigravity:cid-arch', monitor.entries)
+
+    def test_antigravity_native_read_receipt_and_reopen_cycle(self):
+        ann_dir = self.home / '.gemini/antigravity/annotations'
+        ann_dir.mkdir(parents=True, exist_ok=True)
+        cid = 'cid-read-1'
+        now = p.time.time()
+        # Viewed before completion -> completed reminder stays visible
+        (ann_dir / f'{cid}.pbtxt').write_text(
+            f'title:"任务一"  last_user_view_time:{{seconds:{int(now - 30)}  nanos:0}}',
+            encoding='utf-8',
+        )
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': cid, 'lastUserInput': '开始'}, self.data, now=now - 20)
+        bridge.receive('antigravity', 'Stop', {'conversationId': cid, 'fullyIdle': True}, self.data, now=now - 10)
+        monitor = self.monitor()
+        self.assertIn('antigravity:' + cid, monitor.entries)
+        self.assertEqual(monitor.entries['antigravity:' + cid]['status'], 'completed')
+
+        # User opens conversation in Antigravity -> last_user_view_time >= completion -> auto-dismissed
+        (ann_dir / f'{cid}.pbtxt').write_text(
+            f'title:"任务一"  last_user_view_time:{{seconds:{int(now - 5)}  nanos:0}}',
+            encoding='utf-8',
+        )
+        monitor.tick()
+        self.assertNotIn('antigravity:' + cid, monitor.entries)
+        self.assertIn('antigravity:' + cid, [h['id'] for h in monitor.history])
+
+        # Next turn starts and completes later -> reminder reappears!
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': cid, 'lastUserInput': '第二轮'}, self.data, now=now)
+        bridge.receive('antigravity', 'Stop', {'conversationId': cid, 'fullyIdle': True}, self.data, now=now + 2)
+        monitor.tick()
+        self.assertIn('antigravity:' + cid, monitor.entries)
+        self.assertEqual(monitor.entries['antigravity:' + cid]['status'], 'completed')
+
+        # Waiting task is NOT dismissed merely by viewing the conversation
+        bridge.receive('antigravity', 'PreToolUse', {
+            'conversationId': cid, 'toolCall': {'id': 'q-9', 'name': 'ask_question', 'args': {}},
+        }, self.data, now=now + 3)
+        (ann_dir / f'{cid}.pbtxt').write_text(
+            f'title:"任务一"  last_user_view_time:{{seconds:{int(now + 10)}  nanos:0}}',
+            encoding='utf-8',
+        )
+        monitor.tick()
+        self.assertIn('antigravity:' + cid, monitor.entries)
+        self.assertEqual(monitor.entries['antigravity:' + cid]['status'], 'waiting')
+
+    def test_antigravity_native_discovery_without_hooks_and_completion(self):
+        database = self.home / '.gemini/antigravity/conversation_summaries.db'
+        database.parent.mkdir(parents=True, exist_ok=True)
+        ann_dir = self.home / '.gemini/antigravity/annotations'
+        ann_dir.mkdir(parents=True, exist_ok=True)
+        now = p.time.time()
+        mod_iso = datetime.fromtimestamp(now - 2, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id TEXT, title TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER, "
+                "last_modified_time TEXT, last_user_input_time TEXT, workspace_uris TEXT, source TEXT, "
+                "parent_conversation_id TEXT, nesting_depth INTEGER)"
+            )
+            con.executemany(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    ('native-desk', '原生发现任务', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, mod_iso, mod_iso, '[]', '', '', 0),
+                    ('native-cli', 'CLI Task', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, mod_iso, mod_iso, '[]', 'CORTEX_TRAJECTORY_SOURCE_CLI', '', 0),
+                    ('native-sub', 'Sub Task', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, mod_iso, mod_iso, '[]', '', 'native-desk', 1),
+                ],
+            )
+        monitor = self.monitor()
+        self.assertEqual(set(monitor.entries), {'antigravity:native-desk'})
+        self.assertEqual(monitor.entries['antigravity:native-desk']['status'], 'running')
+
+        # Transition to IDLE -> becomes completed reminder
+        done_iso = datetime.fromtimestamp(now + 1, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_modified_time=? WHERE conversation_id='native-desk'", (done_iso,))
+        monitor.tick()
+        self.assertIn('antigravity:native-desk', monitor.entries)
+        self.assertEqual(monitor.entries['antigravity:native-desk']['status'], 'completed')
+
+        # Viewing in Antigravity dismisses it
+        (ann_dir / 'native-desk.pbtxt').write_text(
+            f'title:"原生发现任务"  last_user_view_time:{{seconds:{int(now + 5)}  nanos:0}}',
+            encoding='utf-8',
+        )
+        monitor.tick()
+        self.assertNotIn('antigravity:native-desk', monitor.entries)
+        # Subsequent tick & restart must still preserve read history and not resurface unread
+        monitor.tick()
+        self.assertNotIn('antigravity:native-desk', monitor.entries)
+        self.assertIn('antigravity:native-desk', [h['id'] for h in monitor.history])
+        restarted = p.UnifiedMonitor(self.data, codex=None, home=self.home)
+        restarted.tick()
+        self.assertNotIn('antigravity:native-desk', restarted.entries)
+        self.assertIn('antigravity:native-desk', [h['id'] for h in restarted.history])
+
+    def test_antigravity_adversarial_pbtxt_transcript_stale_db_and_restart_survival(self):
+        database = self.home / '.gemini/antigravity/conversation_summaries.db'
+        database.parent.mkdir(parents=True, exist_ok=True)
+        ann_dir = self.home / '.gemini/antigravity/annotations'
+        ann_dir.mkdir(parents=True, exist_ok=True)
+        now = p.time.time()
+        old_iso = datetime.fromtimestamp(now - 20, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        cur_iso = datetime.fromtimestamp(now - 5, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+
+        # 1. pbtxt lexical safety: title containing archived:true and fake view block must NOT trigger archive/read;
+        #    huge 400-digit seconds must NOT raise OverflowError.
+        parsed = p._parse_pbtxt_annotation(
+            'title:"Fix archived:true and last_user_view_time:{seconds:9999999999}" '
+            'archived:false '
+            'last_user_view_time:{seconds:' + ('9' * 400) + ' nanos:123}'
+        )
+        self.assertEqual(parsed.get('title'), 'Fix archived:true and last_user_view_time:{seconds:9999999999}')
+        self.assertIs(parsed.get('archived'), False)
+        self.assertNotIn('last_user_view_time', parsed)
+
+        # 2. Malformed file URI must not raise ValueError
+        self.assertEqual(p._antigravity_project_from_uris('["file://[bad/path"]'), '')
+
+        # 3. Long (>9KiB) ERROR_MESSAGE line and truncated tail line must NOT be treated as 'ok'
+        big_err = self.home / '.gemini/antigravity/brain/cid-big-err/.system_generated/logs/transcript.jsonl'
+        big_err.parent.mkdir(parents=True, exist_ok=True)
+        big_err.write_text(json.dumps({'type': 'ERROR_MESSAGE', 'status': 'ERROR', 'content': 'x' * 10000}) + '\n', encoding='utf-8')
+        self.assertEqual(p._antigravity_transcript_tail_state(self.home, 'cid-big-err'), 'error')
+
+        trunc_err = self.home / '.gemini/antigravity/brain/cid-trunc/.system_generated/logs/transcript.jsonl'
+        trunc_err.parent.mkdir(parents=True, exist_ok=True)
+        trunc_err.write_text('{"type":"ERROR_MESSAGE","status":"ERROR"}\n{"partial":', encoding='utf-8')
+        self.assertEqual(p._antigravity_transcript_tail_state(self.home, 'cid-trunc'), 'unknown')
+
+        # 4. Stale DB IDLE must NOT clear unresolved pending question; stale DB WAITING must NOT overwrite newer Stop;
+        #    non-cospan CLI hook must be filtered; numeric cid must not crash tick.
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id TEXT, title TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER, "
+                "last_modified_time TEXT, last_user_input_time TEXT, workspace_uris TEXT, source TEXT, "
+                "parent_conversation_id TEXT, nesting_depth INTEGER)"
+            )
+            con.executemany(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    ('cid-pending', 'Pending Q', 'CASCADE_RUN_STATUS_IDLE', 0, 0, old_iso, old_iso, '[]', '', '', 0),
+                    ('cid-done-new', 'Finished Turn', 'CASCADE_RUN_STATUS_WAITING_FOR_USER', 1, 0, old_iso, old_iso, '[]', '', '', 0),
+                    ('cid-cli-hook', 'CLI Noise', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, cur_iso, cur_iso, '[]', 'CORTEX_TRAJECTORY_SOURCE_CLI', '', 0),
+                    ('cid-persist', 'Survives Restart', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, cur_iso, cur_iso, '["file://[bad/uri"]', '', '', 0),
+                ],
+            )
+        bridge.receive('antigravity', 'PreToolUse', {
+            'conversationId': 'cid-pending',
+            'turnId': 'T-exp',
+            'toolCall': {'id': 'q1', 'name': 'ask_question', 'args': {}},
+        }, self.data, now=now - 5)
+        bridge.receive('antigravity', 'Stop', {
+            'conversationId': 'cid-done-new', 'fullyIdle': True,
+        }, self.data, now=now - 5)
+        bridge.receive('antigravity', 'PreInvocation', {
+            'conversationId': 'cid-cli-hook', 'lastUserInput': 'cli run',
+        }, self.data, now=now - 5)
+
+        monitor = self.monitor()
+        self.assertEqual(monitor.entries['antigravity:cid-pending']['status'], 'waiting')
+        self.assertEqual(monitor.entries['antigravity:cid-done-new']['status'], 'completed')
+        self.assertNotIn('antigravity:cid-cli-hook', monitor.entries)
+        self.assertIn('antigravity:cid-persist', monitor.entries)
+
+        # 5. Native unread completion survives monitor restart
+        done_iso = datetime.fromtimestamp(now + 1, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_modified_time=? WHERE conversation_id='cid-persist'", (done_iso,))
+        monitor.tick()
+        self.assertEqual(monitor.entries['antigravity:cid-persist']['status'], 'completed')
+        restarted = p.UnifiedMonitor(self.data, codex=None, home=self.home)
+        restarted.tick()
+        self.assertIn('antigravity:cid-persist', restarted.entries)
+        self.assertEqual(restarted.entries['antigravity:cid-persist']['status'], 'completed')
+
+        # 6. Explicit turnId second waiting advances reminder turn while still rejecting late old Stop
+        bridge.receive('antigravity', 'PostToolUse', {
+            'conversationId': 'cid-pending', 'turnId': 'T-exp',
+            'toolCall': {'id': 'q1', 'name': 'ask_question', 'args': {}},
+        }, self.data, now=now - 4)
+        w2 = bridge.receive('antigravity', 'PreToolUse', {
+            'conversationId': 'cid-pending', 'turnId': 'T-exp',
+            'toolCall': {'id': 'q2', 'name': 'ask_question', 'args': {}},
+        }, self.data, now=now - 3)
+        self.assertNotEqual(w2['turn'], 'T-exp')
+        self.assertTrue(w2['turn'].startswith('T-exp:w'))
+        late = bridge.receive('antigravity', 'Stop', {
+            'conversationId': 'cid-pending', 'turnId': 'T-old', 'fullyIdle': True,
+        }, self.data, now=now - 2)
+        self.assertIsNone(late)
+
+        # 7. Missing parent_conversation_id column with nesting_depth still filters subagents
+        sub_home = self.home / 'sub-schema'
+        sub_db = sub_home / '.gemini/antigravity/conversation_summaries.db'
+        sub_db.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(sub_db) as con:
+            con.execute("CREATE TABLE conversation_summaries (conversation_id TEXT, nesting_depth INTEGER)")
+            con.execute("INSERT INTO conversation_summaries VALUES ('sub-only', 1)")
+        hist = {'antigravity:sub-only': p.task('antigravity', 'sub-only', 't1', 'Sub', 'running')}
+        ents = dict(hist)
+        err = p.reconcile_antigravity_tasks(sub_home, hist, ents)
+        self.assertIsNone(err)
+        self.assertNotIn('antigravity:sub-only', ents)
+        self.assertNotIn('antigravity:sub-only', hist)
+
+        # 8. Hook completed+dismissed -> missed PreInvocation & missed Stop on next DB turn still surfaces completed
+        turn2_in = datetime.fromtimestamp(now + 10, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        turn2_done = datetime.fromtimestamp(now + 15, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        p.atomic_json(self.data / 'dismissed.json', {'antigravity:cid-done-new': monitor.entries['antigravity:cid-done-new']['turn'] + ':completed'})
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_RUNNING', not_fully_idle=1, last_user_input_time=?, last_modified_time=? WHERE conversation_id='cid-done-new'", (turn2_in, turn2_in))
+        restarted.tick()
+        self.assertEqual(restarted.entries['antigravity:cid-done-new']['status'], 'running')
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_modified_time=? WHERE conversation_id='cid-done-new'", (turn2_done,))
+        restarted.tick()
+        self.assertIn('antigravity:cid-done-new', restarted.entries)
+        self.assertEqual(restarted.entries['antigravity:cid-done-new']['status'], 'completed')
+
+    def test_antigravity_r2_regression_invariants(self):
+        database = self.home / '.gemini/antigravity/conversation_summaries.db'
+        database.parent.mkdir(parents=True, exist_ok=True)
+        ann_dir = self.home / '.gemini/antigravity/annotations'
+        ann_dir.mkdir(parents=True, exist_ok=True)
+        now = p.time.time()
+
+        # 1. Unclosed pbtxt block and out-of-range nanos must NOT emit view receipt; empty file caches cleanly
+        self.assertNotIn('last_user_view_time', p._parse_pbtxt_annotation('last_user_view_time:{seconds:1700000200'))
+        self.assertNotIn('last_user_view_time', p._parse_pbtxt_annotation('last_user_view_time:{seconds:1700000200 nanos:2000000000}'))
+        (ann_dir / 'empty-one.pbtxt').write_text('', encoding='utf-8')
+        sigs1, cache1, ch1 = p._sync_antigravity_annotations(self.home)
+        sigs2, cache2, ch2 = p._sync_antigravity_annotations(self.home, sigs1, cache1)
+        self.assertTrue(ch1)
+        self.assertFalse(ch2)
+
+        # 2. ERROR followed by 9000 blank newlines must still return 'error'
+        ws_log = self.home / '.gemini/antigravity/brain/cid-ws-err/.system_generated/logs/transcript.jsonl'
+        ws_log.parent.mkdir(parents=True, exist_ok=True)
+        ws_log.write_text('{"type":"ERROR_MESSAGE","status":"ERROR"}\n' + ('\n' * 9000), encoding='utf-8')
+        self.assertEqual(p._antigravity_transcript_tail_state(self.home, 'cid-ws-err'), 'error')
+
+        # 3. New explicit turnId clears old pending even with identical user input text
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'cid-tchg', 'turnId': 'OLD', 'lastUserInput': 'same'}, self.data, now=now - 10)
+        bridge.receive('antigravity', 'PreToolUse', {'conversationId': 'cid-tchg', 'turnId': 'OLD', 'toolCall': {'id': 'q1', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 9)
+        new_t = bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'cid-tchg', 'turnId': 'NEW', 'invocationNum': 1, 'lastUserInput': 'same'}, self.data, now=now - 8)
+        self.assertEqual(new_t['status'], 'running')
+        self.assertEqual(new_t['pending'], {})
+
+        # 4. Native WAITING -> RUNNING -> WAITING produces stable :w2 (never :w3 -> :w2 regression)
+        t0 = datetime.fromtimestamp(now - 30, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t1 = datetime.fromtimestamp(now - 20, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t2 = datetime.fromtimestamp(now - 10, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t3 = datetime.fromtimestamp(now - 5, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t4 = datetime.fromtimestamp(now + 2, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id TEXT, title TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER, "
+                "last_modified_time TEXT, last_user_input_time TEXT, workspace_uris TEXT, source TEXT, "
+                "parent_conversation_id TEXT, nesting_depth INTEGER)"
+            )
+            con.executemany(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    ('cid-nat-w', 'Native Wait', 'CASCADE_RUN_STATUS_WAITING_FOR_USER', 1, 0, t0, t0, '[]', '', '', 0),
+                    ('cid-stale-w', 'Stale Wait', 'CASCADE_RUN_STATUS_WAITING_FOR_USER', 1, 0, t0, t0, '[]', '', '', 0),
+                    ('cid-partial', 'Partial Log', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, t0, t0, '[]', '', '', 0),
+                ],
+            )
+        # Running hook newer than stale DB WAITING must stay running
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'cid-stale-w', 'lastUserInput': 'newer'}, self.data, now=now - 15)
+        mon = self.monitor()
+        self.assertEqual(mon.entries['antigravity:cid-stale-w']['status'], 'running')
+        first_w_turn = mon.entries['antigravity:cid-nat-w']['turn']
+        self.assertFalse(first_w_turn.endswith(':w2'))
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_RUNNING', last_modified_time=? WHERE conversation_id='cid-nat-w'", (t1,))
+        mon.tick()
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_WAITING_FOR_USER', last_modified_time=? WHERE conversation_id='cid-nat-w'", (t2,))
+        mon.tick()
+        second_w_turn = mon.entries['antigravity:cid-nat-w']['turn']
+        self.assertTrue(second_w_turn.endswith(':w2'))
+        mon.tick()
+        self.assertEqual(mon.entries['antigravity:cid-nat-w']['turn'], second_w_turn)
+
+        # 5. Partial transcript line ('unknown') stays retryable and completes once log finishes
+        part_log = self.home / '.gemini/antigravity/brain/cid-partial/.system_generated/logs/transcript.jsonl'
+        part_log.parent.mkdir(parents=True, exist_ok=True)
+        part_log.write_text('{"partial":', encoding='utf-8')
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_modified_time=? WHERE conversation_id='cid-partial'", (t3,))
+        mon.tick()
+        self.assertEqual(mon.entries['antigravity:cid-partial']['status'], 'running')
+        part_log.write_text('{"type":"PLANNER_RESPONSE","status":"DONE"}\n', encoding='utf-8')
+        mon.tick()
+        self.assertEqual(mon.entries['antigravity:cid-partial']['status'], 'completed')
+
+        # 6. Cold-start DB lock restores persisted native_state as stale + tolerates malformed waiting_seq
+        mon.native['antigravity:cid-partial']['waiting_seq'] = 'not-an-int'
+        p.atomic_json(self.data / 'native-state.json', mon.native)
+        cold = p.UnifiedMonitor(self.data, codex=None, home=self.home)
+        (database.with_name(database.name + '-wal')).write_bytes(b'wal')
+        with patch.object(p, 'database', side_effect=sqlite3.OperationalError('locked')):
+            cold.tick()
+        self.assertIn('antigravity:cid-partial', cold.entries)
+        self.assertTrue(cold.entries['antigravity:cid-partial'].get('stale'))
+        self.assertIn('antigravity', cold.source_errors)
+
+        # 7. Second turn skipping RUNNING straight to IDLE still triggers new completion reminder
+        (database.with_name(database.name + '-wal')).unlink()
+        (ann_dir / 'cid-partial.pbtxt').write_text(f'title:"Partial Log" last_user_view_time:{{seconds:{int(now - 1)} nanos:0}}', encoding='utf-8')
+        cold.tick()
+        self.assertNotIn('antigravity:cid-partial', cold.entries)
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_user_input_time=?, last_modified_time=? WHERE conversation_id='cid-partial'", (t4, t4))
+        cold.tick()
+        self.assertIn('antigravity:cid-partial', cold.entries)
+        self.assertEqual(cold.entries['antigravity:cid-partial']['status'], 'completed')
+
+    def test_antigravity_r3_mixed_waiting_unknown_retry_and_claude_isolation(self):
+        database = self.home / '.gemini/antigravity/conversation_summaries.db'
+        database.parent.mkdir(parents=True, exist_ok=True)
+        ann_dir = self.home / '.gemini/antigravity/annotations'
+        ann_dir.mkdir(parents=True, exist_ok=True)
+        now = p.time.time()
+
+        # 1. Unicode superscript/circled digits in waiting_seq never raise ValueError
+        self.assertEqual(p._safe_nonneg_int('²'), 0)
+        self.assertEqual(p._safe_nonneg_int('①'), 0)
+        self.assertEqual(p._safe_nonneg_int('42'), 42)
+
+        # 2. Claude explicit turnId concurrent questions + unrelated tool finish keep pending intact;
+        #    crossing explicit turnId (C1 -> C2 without START) clears stale pending from C1.
+        bridge.receive('claude', 'PreToolUse', {'session_id': 'c-iso', 'turnId': 'T1', 'tool_name': 'AskUserQuestion', 'tool_use_id': 'q1'}, self.data, now=now - 20)
+        bridge.receive('claude', 'PreToolUse', {'session_id': 'c-iso', 'turnId': 'T1', 'tool_name': 'AskUserQuestion', 'tool_use_id': 'q2'}, self.data, now=now - 19)
+        cl = bridge.receive('claude', 'PostToolUse', {'session_id': 'c-iso', 'turnId': 'T1', 'tool_name': 'Read', 'tool_use_id': 'r1'}, self.data, now=now - 18)
+        self.assertEqual(cl['status'], 'waiting')
+        self.assertEqual(set(cl['pending'].keys()), {'q1', 'q2'})
+        cl2 = bridge.receive('claude', 'PreToolUse', {'session_id': 'c-iso', 'turnId': 'T2', 'tool_name': 'AskUserQuestion', 'tool_use_id': 'q3'}, self.data, now=now - 17)
+        self.assertEqual(set(cl2['pending'].keys()), {'q3'})
+        cl2_done = bridge.receive('claude', 'PostToolUse', {'session_id': 'c-iso', 'turnId': 'T2', 'tool_name': 'AskUserQuestion', 'tool_use_id': 'q3'}, self.data, now=now - 16)
+        self.assertEqual(cl2_done['status'], 'running')
+        self.assertEqual(cl2_done['pending'], {})
+
+        # 3. Late OLD PostToolUse cannot clobber NEW waiting; NEW direct PreToolUse starts waiting_seq=1
+        bridge.receive('antigravity', 'PreToolUse', {'conversationId': 'ag-ord', 'turnId': 'OLD', 'toolCall': {'id': 'q1', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 15)
+        new_w1 = bridge.receive('antigravity', 'PreToolUse', {'conversationId': 'ag-ord', 'turnId': 'NEW', 'toolCall': {'id': 'q2', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 14)
+        self.assertEqual(new_w1['turn'], 'NEW')
+        self.assertEqual(new_w1['waiting_seq'], 1)
+        late_post = bridge.receive('antigravity', 'PostToolUse', {'conversationId': 'ag-ord', 'turnId': 'OLD', 'toolCall': {'id': 'q1', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 13)
+        self.assertIsNone(late_post)
+        bridge.receive('antigravity', 'PostToolUse', {'conversationId': 'ag-ord', 'turnId': 'NEW', 'toolCall': {'id': 'q2', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 12)
+        new_w2 = bridge.receive('antigravity', 'PreToolUse', {'conversationId': 'ag-ord', 'turnId': 'NEW', 'toolCall': {'id': 'q3', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 11)
+        self.assertEqual(new_w2['turn'], 'NEW:w2')
+
+        # 4. Hook -> DB -> Hook alternating waiting advances monotonically: TM -> TM:w2 -> TM:w3
+        t0 = datetime.fromtimestamp(now - 5, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t_db_w = datetime.fromtimestamp(now - 3, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t_db_r = datetime.fromtimestamp(now - 2, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t_db_w3 = datetime.fromtimestamp(now - 1, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id TEXT, title TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER, "
+                "last_modified_time TEXT, last_user_input_time TEXT, workspace_uris TEXT, source TEXT, "
+                "parent_conversation_id TEXT, nesting_depth INTEGER)"
+            )
+            con.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        ('ag-mix', 'Mixed Wait', 'CASCADE_RUN_STATUS_WAITING_FOR_USER', 1, 0, t0, t0, '[]', '', '', 0))
+        hw1 = bridge.receive('antigravity', 'PreToolUse', {'conversationId': 'ag-mix', 'turnId': 'TM', 'toolCall': {'id': 'm1', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 6)
+        self.assertEqual(hw1['turn'], 'TM')
+        mon = self.monitor()
+        self.assertEqual(mon.entries['antigravity:ag-mix']['turn'], 'TM')
+        p.atomic_json(self.data / 'dismissed.json', {'antigravity:ag-mix': 'TM'})
+        mon.tick()
+        self.assertNotIn('antigravity:ag-mix', mon.entries)
+        # Answer first question -> hook running, DB transitions RUNNING -> WAITING (2nd waiting discovered by DB -> TM:w2)
+        bridge.receive('antigravity', 'PostToolUse', {'conversationId': 'ag-mix', 'turnId': 'TM', 'toolCall': {'id': 'm1', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 4)
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_RUNNING', last_modified_time=? WHERE conversation_id='ag-mix'", (t0,))
+        mon.tick()
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_WAITING_FOR_USER', last_modified_time=? WHERE conversation_id='ag-mix'", (t_db_w,))
+        mon.tick()
+        self.assertEqual(mon.entries['antigravity:ag-mix']['turn'], 'TM:w2')
+        p.atomic_json(self.data / 'dismissed.json', {'antigravity:ag-mix': 'TM:w2'})
+        # Back to running, then 3rd waiting via hook BEFORE DB updates to WAITING -> must advance to TM:w3 immediately
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_RUNNING', last_modified_time=? WHERE conversation_id='ag-mix'", (t_db_r,))
+        mon.tick()
+        bridge.receive('antigravity', 'PreToolUse', {'conversationId': 'ag-mix', 'turnId': 'TM', 'toolCall': {'id': 'm2', 'name': 'ask_question', 'args': {}}}, self.data, now=now - 2)
+        mon.tick()
+        self.assertIn('antigravity:ag-mix', mon.entries)
+        self.assertEqual(mon.entries['antigravity:ag-mix']['turn'], 'TM:w3')
+        # Dismiss TM:w3 and then let DB catch up to WAITING -> must stay TM:w3 (never bump to TM:w4 or reappear)
+        p.atomic_json(self.data / 'dismissed.json', {'antigravity:ag-mix': 'TM:w3'})
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_WAITING_FOR_USER', last_modified_time=? WHERE conversation_id='ag-mix'", (t_db_w3,))
+        mon.tick()
+        self.assertNotIn('antigravity:ag-mix', mon.entries)
+        self.assertEqual(mon.native['antigravity:ag-mix']['turn'], 'TM:w3')
+
+        # 4b. Hook completed -> dismissed/read -> 2nd turn direct IDLE with partial transcript ('unknown')
+        #     must NOT resurface old turn while unknown, and MUST wake naturally once transcript finishes.
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'ag-hretry', 'lastUserInput': 'r1'}, self.data, now=now - 30)
+        h_done = bridge.receive('antigravity', 'Stop', {'conversationId': 'ag-hretry', 'fullyIdle': True}, self.data, now=now - 20)
+        h_t1 = datetime.fromtimestamp(now - 20, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        h_t2 = datetime.fromtimestamp(now + 2, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        ('ag-hretry', 'Hook Retry', 'CASCADE_RUN_STATUS_IDLE', 0, 0, h_t1, h_t1, '[]', '', '', 0))
+        (ann_dir / 'ag-hretry.pbtxt').write_text(f'title:"Hook Retry" last_user_view_time:{{seconds:{int(now - 15)} nanos:0}}', encoding='utf-8')
+        mon.tick()
+        self.assertNotIn('antigravity:ag-hretry', mon.entries)
+        hr_log = self.home / '.gemini/antigravity/brain/ag-hretry/.system_generated/logs/transcript.jsonl'
+        hr_log.parent.mkdir(parents=True, exist_ok=True)
+        hr_log.write_text('{"partial":', encoding='utf-8')
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_user_input_time=?, last_modified_time=? WHERE conversation_id='ag-hretry'", (h_t2, h_t2))
+        mon.tick()
+        self.assertNotIn('antigravity:ag-hretry', mon.entries)
+        hr_log.write_text('{"type":"PLANNER_RESPONSE","status":"DONE"}\n', encoding='utf-8')
+        mon.tick()
+        self.assertIn('antigravity:ag-hretry', mon.entries)
+        self.assertEqual(mon.entries['antigravity:ag-hretry']['status'], 'completed')
+        self.assertNotEqual(mon.entries['antigravity:ag-hretry']['turn'], h_done['turn'])
+
+        # 5. Second-turn IDLE hitting 'unknown' partial transcript does NOT consume input progress; recovers when log finishes
+        t_in1 = datetime.fromtimestamp(now - 20, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        t_in2 = datetime.fromtimestamp(now + 1, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        ('ag-retry', 'Retry Turn2', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, t_in1, t_in1, '[]', '', '', 0))
+        mon.tick()
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_modified_time=? WHERE conversation_id='ag-retry'", (t0,))
+        mon.tick()
+        self.assertEqual(mon.entries['antigravity:ag-retry']['status'], 'completed')
+        (ann_dir / 'ag-retry.pbtxt').write_text(f'title:"Retry Turn2" last_user_view_time:{{seconds:{int(now)} nanos:0}}', encoding='utf-8')
+        mon.tick()
+        self.assertNotIn('antigravity:ag-retry', mon.entries)
+        retry_log = self.home / '.gemini/antigravity/brain/ag-retry/.system_generated/logs/transcript.jsonl'
+        retry_log.parent.mkdir(parents=True, exist_ok=True)
+        retry_log.write_text('{"partial":', encoding='utf-8')
+        with sqlite3.connect(database) as con:
+            con.execute("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_user_input_time=?, last_modified_time=? WHERE conversation_id='ag-retry'", (t_in2, t_in2))
+        mon.tick()
+        self.assertNotIn('antigravity:ag-retry', mon.entries)
+        retry_log.write_text('{"type":"PLANNER_RESPONSE","status":"DONE"}\n', encoding='utf-8')
+        # Natural tick without clearing _ag_db_sig must wake up via pending_transcript_retry
+        mon.tick()
+        self.assertIn('antigravity:ag-retry', mon.entries)
+        self.assertEqual(mon.entries['antigravity:ag-retry']['status'], 'completed')
 
 
 if __name__ == '__main__':

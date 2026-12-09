@@ -835,7 +835,7 @@ static NSDictionary<NSString *, NSSet *> *IMAXTxEnumFields(void) {
         @"tx_outcome": [NSSet setWithArray:@[@"EARLY_IN_FLIGHT", @"EARLY_PENDING_RECHECK_CONSUMED", @"EARLY_PENDING_RECHECK_KEPT", @"EARLY_EMPTY_IGNORED", @"EARLY_CONTEXT_UNRESOLVED", @"EARLY_NO_TARGET", @"FAIL_WINDOW_MISMATCH", @"FAIL_FOCUS_UNRESOLVED", @"FAIL_PRE_PASTE_READ_ERROR", @"FAIL_CLIPBOARD_CHANGED", @"FAIL_PASTEBOARD_WRITE", @"FAIL_WRITE_UNVERIFIED", @"FAIL_SUBMIT_NOT_DISPATCHED", @"CANCELLED_KEY_EVENT", @"CANCELLED_MOUSE_CLICK", @"CANCELLED_WINDOW_CHANGE", @"CANCELLED_APP_SWITCH", @"CANCELLED_SPACE_CHANGE", @"CANCELLED_TEXT_EDIT", @"CANCELLED_TIMEOUT_5S", @"CANCELLED_STOP", @"COMMITTED_SEND_ACKED", @"COMMITTED_WRITE_ONLY", @"COMMITTED_HANDOFF", @"PARKED_UNCONFIRMED", @"SETTLE_SNAPSHOT"]],
         @"focus_role_at_end": [NSSet setWithArray:@[@"none", @"editable", @"web_area", @"window", @"button", @"group", @"other"]],
         @"paste_route": [NSSet setWithArray:@[@"none", @"existing_match", @"ax_value", @"pid_paste", @"menu_paste", @"keystroke_handoff"]],
-        @"paste_attempt_plan": [NSSet setWithArray:@[@"none", @"existing_match", @"ax_value", @"pid_only", @"s1_reconcile_only", @"explicit_menu_recovery", @"explicit_pid_recovery", @"keystroke_handoff"]],
+        @"paste_attempt_plan": [NSSet setWithArray:@[@"none", @"existing_match", @"ax_value", @"pid_only", @"s1_reconcile_only", @"explicit_menu_recovery", @"explicit_pid_recovery", @"keystroke_handoff", @"clear_unverified"]],
         @"pre_paste_bucket": [NSSet setWithArray:@[@"not_read", @"ax_error", @"empty", @"placeholder", @"eq_payload", @"other_nonempty"]],
         @"local_origin_mask": [NSSet setWithArray:@[@"none", @"typed_only", @"single_paste", @"multi_paste", @"ime_or_insert_multi", @"draft_or_history_restore", @"native_adopt", @"mixed"]],
         @"window_check_code": [NSSet setWithArray:@[@"ok", @"not_frontmost", @"window_nil", @"window_ax_error", @"window_mismatch", @"fallback_element_window"]],
@@ -1288,6 +1288,62 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
                 text = codexEmptyLF ? @"" : (value ?: @"");
                 if (placeholder) *placeholder = !codexEmptyLF && text.length != 0;
             }
+        } else if (!self.codexComposer && [value isEqual:@"\n"] &&
+                   (!count || [count isEqual:@0] || [count isEqual:@1])) {
+            // Non-Codex Chromium/Electron contenteditable composers (e.g. Antigravity, Lexical, ProseMirror)
+            // represent an empty paragraph (<p><br></p>) as a single LF with count 0/1 and caret at {0,0}.
+            // Before a clear, require explicit DOM evidence and origin selection; after a clear,
+            // accept origin or unavailable selection while still rejecting nonzero selection and hard AX errors.
+            BOOL origin = NO, nonzero = NO;
+            AXError selStatus = kAXErrorSuccess;
+            IMAXPlaceholderSelection(self, element, &selStatus, &origin, &nonzero);
+            if (!IMAxErrorIsAllowedMissing(selStatus)) {
+                status = selStatus;
+            } else if (!nonzero) {
+                BOOL webDOM = NO;
+                if (!self.allowNonCodexEmptyParagraphLF) {
+                    AXError domStatus = kAXErrorSuccess;
+                    id domClasses = [self attribute:CFSTR("AXDOMClassList") ofElement:element error:&domStatus];
+                    if (!IMAxErrorIsAllowedMissing(domStatus)) {
+                        status = domStatus;
+                    } else if (domStatus == kAXErrorSuccess && domClasses) {
+                        if (![domClasses isKindOfClass:NSArray.class]) {
+                            status = kAXErrorFailure;
+                        } else {
+                            BOOL validItems = YES;
+                            for (id item in (NSArray *)domClasses) {
+                                if (![item isKindOfClass:NSString.class]) { validItems = NO; break; }
+                            }
+                            if (!validItems) status = kAXErrorFailure;
+                            else webDOM = YES;
+                        }
+                    }
+                    if (IMAxErrorIsAllowedMissing(status) && !webDOM) {
+                        AXError idStatus = kAXErrorSuccess;
+                        id domIdentifier = [self attribute:CFSTR("AXDOMIdentifier") ofElement:element error:&idStatus];
+                        if (!IMAxErrorIsAllowedMissing(idStatus)) {
+                            status = idStatus;
+                        } else if (idStatus == kAXErrorSuccess && domIdentifier) {
+                            if (![domIdentifier isKindOfClass:NSString.class]) status = kAXErrorFailure;
+                            else webDOM = YES;
+                        }
+                    }
+                }
+                if (IMAxErrorIsAllowedMissing(status)) {
+                    BOOL emptyLF = self.allowNonCodexEmptyParagraphLF || (webDOM && origin);
+                    if (emptyLF) {
+                        state.emptyParagraphLF = YES;
+                        if (![self hasBlockingContent:element state:state error:&status] &&
+                            IMAxErrorIsAllowedMissing(status)) {
+                            text = @"";
+                        }
+                    } else {
+                        text = value;
+                    }
+                }
+            } else {
+                text = value;
+            }
         } else if (value.length && (!count || count.integerValue > 0)) {
             // Keep U+FFFC from the editor. Only confirmed chip positions may match it.
             text = value;
@@ -1329,12 +1385,18 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
 }
 - (BOOL)hasBlockingContent:(id)element state:(IMAXSubmissionEmptyState *)state error:(AXError *)error {
     AXError status = state.axError;
-    BOOL blocked = !element || !state.consumed;
+    BOOL blocked = !element || (!state.consumed && !state.emptyParagraphLF);
     BOOL origin = NO, nonzero = NO;
     if (!blocked) {
         AXError selErr = kAXErrorSuccess;
         IMAXPlaceholderSelection(self, element, &selErr, &origin, &nonzero);
-        if (selErr == kAXErrorFailure) {
+        if (state.emptyParagraphLF) {
+            if (!IMAxErrorIsAllowedMissing(selErr)) {
+                IMSubmissionMergeError(&status, selErr);
+            } else if (nonzero || (!self.allowNonCodexEmptyParagraphLF && !origin)) {
+                blocked = YES;
+            }
+        } else if (selErr == kAXErrorFailure) {
             // Unfocused Chromium/Electron composers can report kAXErrorFailure or {-1,0} for AXSelectedTextRange.
             // Treat selection as unavailable/nonzero so placeholder-only child proofs stay conservative without failing an empty root.
             nonzero = YES;
@@ -1404,7 +1466,7 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
         }
         AXError domErr = kAXErrorSuccess;
         BOOL ownMarker = IMAXPlaceholderDOM(self, node, &domErr);
-        if (domErr != kAXErrorFailure) IMSubmissionMergeError(&status, domErr);
+        if (state.emptyParagraphLF || domErr != kAXErrorFailure) IMSubmissionMergeError(&status, domErr);
         BOOL chainMarker = [frame[@"marker"] boolValue] || ownMarker;
         if (node != element) {
             AXError valErr = kAXErrorSuccess;
@@ -1415,7 +1477,7 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
                 if ([rawChildVal isKindOfClass:NSString.class]) value = rawChildVal;
                 else if ([rawChildVal isKindOfClass:NSAttributedString.class]) value = [(NSAttributedString *)rawChildVal string];
                 else if (rawChildVal && textRole) IMSubmissionMergeError(&status, kAXErrorFailure);
-            } else if (!(valErr == kAXErrorFailure && !textRole)) {
+            } else if (state.emptyParagraphLF || !(valErr == kAXErrorFailure && !textRole)) {
                 IMSubmissionMergeError(&status, valErr);
             }
             if (!IMAxErrorIsAllowedMissing(status)) break;
@@ -1423,7 +1485,7 @@ NSDictionary *IMAXAckBlockingProfile(IMAXSubmissionReader *reader,id root,IMAXSu
                 !(controlLabel.length && [value isEqual:controlLabel])) {
                 BOOL samePlaceholder = state.acceptedPlaceholder.length && ([value isEqual:state.acceptedPlaceholder] ||
                     [IMNormalizePlaceholderCandidate(value) isEqual:IMNormalizePlaceholderCandidate(state.acceptedPlaceholder)]);
-                BOOL emptyRoot = [state.rawValue isKindOfClass:NSString.class] && (![state.rawValue length] || (self.codexComposer && [state.rawValue isEqual:@"\n"]));
+                BOOL emptyRoot = [state.rawValue isKindOfClass:NSString.class] && (![state.rawValue length] || ((self.codexComposer || state.emptyParagraphLF) && [state.rawValue isEqual:@"\n"]));
                 BOOL markedKnown = emptyRoot && !nonzero && chainMarker && IMIsKnownComposerPlaceholder(value) &&
                     !IMAXPlaceholderMatchesSubmitted(value, self.submittedText);
                 if (!IMAXPlaceholderSingleLine(value) || (!samePlaceholder && !markedKnown)) {

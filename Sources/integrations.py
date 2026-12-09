@@ -21,7 +21,7 @@ SPECS = {
     'claude': [('.claude/settings.json', 'nested', CLAUDE_EVENTS)],
     'cursor': [('.cursor/hooks.json', 'cursor', ['beforeSubmitPrompt', 'preToolUse', 'postToolUse', 'stop', 'sessionEnd'])],
     'copilot': [('.copilot/hooks/ai-task-monitor.json', 'copilot', ['userPromptSubmitted', 'preToolUse', 'postToolUse', 'permissionRequest', 'notification', 'agentStop', 'sessionEnd'])],
-    'antigravity': [('.gemini/config/hooks.json', 'antigravity', ['PreInvocation', 'PostToolUse', 'Stop'])],
+    'antigravity': [('.gemini/config/hooks.json', 'antigravity', ['PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'])],
     'gemini': [('.gemini/settings.json', 'nested', ['BeforeAgent', 'BeforeTool', 'AfterTool', 'Notification', 'AfterAgent', 'SessionEnd'])],
     'windsurf': [('.codeium/windsurf/hooks.json', 'windsurf', ['pre_user_prompt', 'post_cascade_response']),
                  ('.config/devin/config.json', 'nested', ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop', 'SessionEnd'])],
@@ -71,7 +71,10 @@ def merge_config(original, dialect, provider, events, bridge, data):
             raise ValueError('存在同名配置，未覆盖')
         def antigravity_entry(event):
             handler = {'type': 'command', 'command': hook_command(bridge, provider, event, data), 'timeout': 5}
-            if event in ('PreToolUse', 'PostToolUse'):
+            if event == 'PreToolUse':
+                matcher = '^(ask_question|AskUserQuestion|ask_user_question|ask_user|request_user_input|ask_followup_question|notify_user)$'
+                return [{'matcher': matcher, 'hooks': [handler]}]
+            if event == 'PostToolUse':
                 return [{'matcher': '*', 'hooks': [handler]}]
             return [handler]
         result[MARKER] = {event: antigravity_entry(event) for event in events}

@@ -814,6 +814,7 @@ typedef NS_ENUM(NSUInteger, IMSyncPhase) {
 @property(nonatomic, copy) NSString *localOriginMask;
 @property(nonatomic) BOOL explicitWriteRecoveryRequested;
 @property(nonatomic) BOOL syncReadWasPlaceholder;
+@property(nonatomic) BOOL syncReadAllowsNonCodexEmptyParagraphLF;
 @property(nonatomic) NSTimeInterval lastNativeDeleteTime;
 @property(nonatomic) BOOL weakScopeContinuity;
 @property(nonatomic) BOOL weakScopeContinuityLost;
@@ -5785,6 +5786,7 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
     }
     IMAXSubmissionReader *reader = [self submissionAXReader];
     reader.codexComposer = [IMSkillAppFamilyKey(self.targetBundleID, self.targetAppName) isEqual:@"codex"];
+    reader.allowNonCodexEmptyParagraphLF = self.syncReadAllowsNonCodexEmptyParagraphLF;
     reader.submittedText = self.syncAttachmentContext.txPayload;
     BOOL placeholder = NO;
     NSString *text = [reader syncValueForElement:current placeholder:&placeholder error:error];
@@ -5857,10 +5859,21 @@ static BOOL IMSubmissionValueWasConsumed(NSString *submitted, id value, AXError 
                  isCurrent:(BOOL (^)(void))isCurrent completion:(void (^)(void))completion {
     IMScheduleSyncStep(context, 0.05, isCurrent, ^{
         AXError error = kAXErrorSuccess;
-        NSString *value = [self readSyncText:(__bridge AXUIElementRef)context.retainedElement error:&error];
-        if (error == kAXErrorSuccess && value && !value.length) completion();
+        BOOL priorAllow = self.syncReadAllowsNonCodexEmptyParagraphLF;
+        NSString *value = nil;
+        @try {
+            self.syncReadAllowsNonCodexEmptyParagraphLF = YES;
+            value = [self readSyncText:(__bridge AXUIElementRef)context.retainedElement error:&error];
+        } @finally {
+            self.syncReadAllowsNonCodexEmptyParagraphLF = priorAllow;
+        }
+        [self noteTxReadback:value error:error payload:context.txPayload context:context];
+        if (error == kAXErrorSuccess && value && (!value.length || self.syncReadWasPlaceholder)) completion();
         else if (checks > 1) [self afterVerifiedClear:context checks:checks-1 isCurrent:isCurrent completion:completion];
-        else [self failSyncWithMessage:IMConflictingWriteMessage];
+        else {
+            context.pasteAttemptPlan = @"clear_unverified";
+            [self failSyncWithMessage:IMConflictingWriteMessage];
+        }
     });
 }
 

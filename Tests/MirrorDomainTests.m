@@ -153,6 +153,8 @@
 @property(nonatomic) IMAXSubmitResult submissionResult;
 @property(nonatomic) BOOL consumesSubmission;
 @property(nonatomic) BOOL usesProductionReadback;
+@property(nonatomic) BOOL usesProductionSyncRead;
+@property(nonatomic, copy) void (^onPostKey)(CGKeyCode key, CGEventFlags flags);
 @property(nonatomic) NSUInteger delayedConsumptionChecks;
 @property(nonatomic) NSUInteger consumptionChecks;
 @property(nonatomic) NSUInteger submissionRequests;
@@ -178,6 +180,7 @@
     return self.nativeValue;
 }
 - (NSString *)readSyncText:(AXUIElementRef)element error:(AXError *)error {
+    if (self.usesProductionSyncRead) return [super readSyncText:element error:error];
     AXError status = self.pasteKeys && self.readErrorAfterPaste ? self.readErrorAfterPaste : self.readError;
     if (error) *error = status;
     return status == kAXErrorSuccess ? ([self readSyncText:element] ?: @"") : nil;
@@ -198,6 +201,7 @@
         self.returnKeys++;
         self.sentBeforeReadback = ![self.nativeValue isEqualToString:self.textView.string];
     }
+    if (self.onPostKey) self.onPostKey(key, flags);
 }
 - (void)postSyncText:(NSString *)text asKeyCodes:(BOOL)keyCodes pid:(pid_t)pid {
     self.textEvents++;
@@ -1247,6 +1251,8 @@ static R9ObservationFront *R9Front(BOOL supported) {
 @interface FixtureSyncValueReader : FixtureSubmissionReader
 @property(nonatomic) NSUInteger valueReads;
 @property(nonatomic) NSUInteger countReads;
+@property(nonatomic) NSUInteger selectionReads;
+@property(nonatomic, copy) NSArray *selectionSequence;
 @property(nonatomic) AXError rangeError;
 @property(nonatomic, copy) NSString *rangeText;
 @end
@@ -1258,6 +1264,16 @@ static R9ObservationFront *R9Front(BOOL supported) {
         if (self.valueReads > 1 || self.countReads > 1) {
             if (error) *error = kAXErrorCannotComplete;
             return nil;
+        }
+        if (CFEqual(attribute, kAXSelectedTextRangeAttribute) && self.selectionSequence.count) {
+            NSUInteger idx = MIN(self.selectionReads++, self.selectionSequence.count - 1);
+            id item = self.selectionSequence[idx];
+            if ([item isKindOfClass:NSNumber.class]) {
+                if (error) *error = (AXError)[item intValue];
+                return nil;
+            }
+            if (error) *error = kAXErrorSuccess;
+            return item;
         }
     }
     return [super attribute:attribute ofElement:element error:error];
@@ -1316,7 +1332,121 @@ static int CheckTransmissionReadback(void) {
             if (placeholder) VERIFY(text.length > 0);
         }
     }
-    puts("R11 transmission readback: single root tuple, plain/rich text, chips, range fallback, strict empty, placeholders and error vetoes passed");
+    // Non-Codex empty paragraph LF: pre-clear requires DOM evidence + {0,0} selection;
+    // post-clear (allowNonCodexEmptyParagraphLF) accepts {0,0} or missing selection while rejecting
+    // nonzero selection, blocking children, count mismatches, and hard AX errors.
+    NSArray *nonCodexCases = @[
+        @[@"dom-class-lf-count1", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@"ProseMirror"]}, @""],
+        @[@"dom-class-lf-count0", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@0, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@"ProseMirror"]}, @""],
+        @[@"dom-class-lf-nocount", @NO, @{@"AXValue":@"\n", @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[]}, @""],
+        @[@"dom-id-lf-count1", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMIdentifier":@"composer"}, @""],
+        @[@"dom-placeholder-child-lf", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@"lexical-editor"], @"AXChildren":@[@"ph-child"]}, @""],
+        @[@"dom-attachment-child-lf", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@"ProseMirror"], @"AXChildren":@[@"object"]}, NSNull.null],
+        @[@"dom-unknown-child-lf", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@"ProseMirror"], @"AXChildren":@[@"text-child"]}, NSNull.null],
+        @[@"dom-bad-class-type-with-id", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@42, @"AXDOMIdentifier":@"composer"}, NSNull.null],
+        @[@"dom-bad-class-member", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@7]}, NSNull.null],
+        @[@"dom-bad-id-type", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMIdentifier":@99}, NSNull.null],
+        @[@"native-no-dom-lf-preclear", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0)}, @"\n"],
+        @[@"dom-nonzero-sel-lf", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(1,0), @"AXDOMClassList":@[@"ProseMirror"]}, @"\n"],
+        @[@"dom-count2-lf", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@2, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@"ProseMirror"]}, @"\n"],
+        @[@"dom-sel-error-lf", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRangeError":@(kAXErrorCannotComplete), @"AXDOMClassList":@[@"ProseMirror"]}, NSNull.null],
+        @[@"dom-class-error-lf", @NO, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassListError":@(kAXErrorCannotComplete)}, NSNull.null],
+        @[@"post-clear-lf-origin", @YES, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0)}, @""],
+        @[@"post-clear-lf-missing-sel", @YES, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1}, @""],
+        @[@"post-clear-lf-nonzero-sel", @YES, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(1,0)}, @"\n"],
+        @[@"post-clear-lf-dom-failure", @YES, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassListError":@(kAXErrorFailure)}, NSNull.null],
+        @[@"post-clear-lf-attachment", @YES, @{@"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXChildren":@[@"object"]}, NSNull.null],
+        @[@"post-clear-nonempty", @YES, @{@"AXValue":@"still there", @"AXNumberOfCharacters":@11, @"AXSelectedTextRange":AckRange(0,0)}, @"still there"]
+    ];
+    for (NSArray *entry in nonCodexCases) {
+        FixtureSyncValueReader *r = FixtureSyncValueReader.new;
+        r.codexComposer = NO;
+        r.allowNonCodexEmptyParagraphLF = [entry[1] boolValue];
+        r.submittedText = @"其他稿件";
+        NSMutableDictionary *node = [@{@"AXRole":@"AXTextArea"} mutableCopy];
+        [node addEntriesFromDictionary:entry[2]];
+        [r setNode:node element:@"editor"];
+        [r setNode:@{@"AXRole":@"AXImage"} element:@"object"];
+        [r setNode:@{@"AXRole":@"AXStaticText", @"AXValue":@"Ask anything", @"AXDOMClassList":@[@"placeholder"]} element:@"ph-child"];
+        [r setNode:@{@"AXRole":@"AXStaticText", @"AXValue":@"unsent text"} element:@"text-child"];
+        AXError status = kAXErrorSuccess; BOOL placeholder = NO;
+        NSString *text = [r syncValueForElement:@"editor" placeholder:&placeholder error:&status];
+        VERIFY(r.valueReads == 1 && r.countReads == 1);
+        if (entry[3] == NSNull.null) { VERIFY(!text && status != kAXErrorSuccess && !placeholder); }
+        else { VERIFY(status == kAXErrorSuccess && [text isEqual:entry[3]] && !placeholder); }
+    }
+    // Second selection read drift ({0,0} -> {1,0} or {0,0} -> kAXErrorFailure) must fail closed,
+    // and enabling allowNonCodexEmptyParagraphLF must never relax submission acknowledgement.
+    for (NSArray *seq in @[@[AckRange(0,0), AckRange(1,0)], @[AckRange(0,0), @(kAXErrorFailure)]]) {
+        for (NSNumber *postClear in @[@NO, @YES]) {
+            FixtureSyncValueReader *r = FixtureSyncValueReader.new;
+            r.codexComposer = NO; r.allowNonCodexEmptyParagraphLF = postClear.boolValue; r.submittedText = @"其他稿件";
+            r.selectionSequence = seq;
+            [r setNode:@{@"AXRole":@"AXTextArea", @"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXDOMClassList":@[@"ProseMirror"]} element:@"editor"];
+            AXError status = kAXErrorSuccess; BOOL placeholder = NO;
+            NSString *text = [r syncValueForElement:@"editor" placeholder:&placeholder error:&status];
+            VERIFY(!text && status != kAXErrorSuccess && !placeholder && r.selectionReads == 2);
+        }
+    }
+    {
+        FixtureSubmissionReader *ackReader = FixtureSubmissionReader.new;
+        ackReader.codexComposer = NO; ackReader.allowNonCodexEmptyParagraphLF = YES; ackReader.submittedText = @"其他稿件";
+        [ackReader setNode:@{@"AXRole":@"AXTextArea", @"AXValue":@"\n", @"AXNumberOfCharacters":@1, @"AXSelectedTextRange":AckRange(0,0), @"AXDOMClassList":@[@"ProseMirror"]} element:@"editor"];
+        VERIFY(![ackReader emptyStateForElement:@"editor"].consumed);
+        AXError ackErr = kAXErrorSuccess;
+        VERIFY([[ackReader textForElement:@"editor" error:&ackErr] isEqual:@"\n"] && ackErr == kAXErrorSuccess);
+    }
+    // End-to-end non-Codex (e.g. Antigravity) empty-paragraph LF send, clear-to-placeholder, and post-clear recovery.
+    for (NSString *scenario in @[@"dom-empty-lf", @"clear-to-lf", @"clear-to-placeholder", @"clear-stuck"]) {
+        NativeAcknowledgementProbe *p = AcknowledgementFixture(@"v2|medium|com.google.antigravity|pid:999999|title:Chat");
+        p.targetBundleID = @"com.google.antigravity";
+        p.targetAppName = @"Antigravity";
+        p.usesProductionSyncRead = YES;
+        p.acceptsAXWrite = YES;
+        p.silentAXWriteNoop = YES;
+        id input = (__bridge id)p.targetElement;
+        BOOL isDomEmpty = [scenario isEqual:@"dom-empty-lf"];
+        BOOL isClearToLF = [scenario isEqual:@"clear-to-lf"];
+        BOOL isClearToPlaceholder = [scenario isEqual:@"clear-to-placeholder"];
+        SetAcknowledgementTarget(p, NO, @"editor", isDomEmpty ? @"\n" : @"old text", isDomEmpty ? @1 : @8);
+        [p.reader node:input][@"AXSelectedTextRange"] = AckRange(0, 0);
+        if (isDomEmpty) [p.reader node:input][@"AXDOMClassList"] = @[@"ProseMirror"];
+        __weak NativeAcknowledgementProbe *wp = p;
+        p.onPostKey = ^(CGKeyCode key, CGEventFlags flags) {
+            NativeAcknowledgementProbe *s = wp; if (!s) return;
+            if (key == kVK_Delete && isClearToLF) {
+                [s.reader node:input][@"AXValue"] = @"\n";
+                [s.reader node:input][@"AXNumberOfCharacters"] = @1;
+                [s.reader node:input][@"AXSelectedTextRange"] = AckRange(0, 0);
+            } else if (key == kVK_Delete && isClearToPlaceholder) {
+                [s.reader node:input][@"AXValue"] = @"Ask anything";
+                [s.reader node:input][@"AXPlaceholderValue"] = @"Ask anything";
+                [s.reader node:input][@"AXNumberOfCharacters"] = @12;
+                [s.reader node:input][@"AXSelectedTextRange"] = AckRange(0, 0);
+            }
+            if (key == kVK_ANSI_V && (flags & kCGEventFlagMaskCommand)) {
+                NSString *pasted = [s.privateBoard stringForType:NSPasteboardTypeString] ?: @"";
+                [s.reader node:input][@"AXValue"] = pasted;
+                [s.reader node:input][@"AXNumberOfCharacters"] = @(pasted.length);
+            }
+        };
+        p.onDispatch = ^(NativeAcknowledgementProbe *x) {
+            SetAcknowledgementTarget(x, NO, @"editor", @"", @0);
+        };
+        [p syncAndSend];
+        VERIFY(SpinUntil(3, ^BOOL { return !p.syncInFlight; }));
+        if ([scenario isEqual:@"clear-stuck"]) {
+            VERIFY(p.deleteKeys == 1 && p.pasteKeys == 0 && p.submissionRequests == 0 && p.sentRecords == 0);
+            VERIFY([p.txTraceRecords.lastObject[@"tx_outcome"] isEqual:@"FAIL_WRITE_UNVERIFIED"]);
+            VERIFY([p.txTraceRecords.lastObject[@"paste_attempt_plan"] isEqual:@"clear_unverified"]);
+        } else {
+            VERIFY(p.pasteKeys == 1 && p.dispatchedPresses == 1 && p.sentRecords == 1);
+            VERIFY(p.deleteKeys == (isDomEmpty ? 0 : 1));
+            VERIFY(p.textView.string.length == 0 && p.unsyncedDrafts.count == 0);
+        }
+        [p.privateBoard releaseGlobally];
+    }
+    puts("R11 transmission readback: single root tuple, plain/rich text, chips, range fallback, strict empty, non-Codex empty paragraph LF, placeholders and error vetoes passed");
     return 0;
 }
 
@@ -1786,6 +1916,7 @@ static int CheckR11WriteRecovery(void) {
     InputMirrorDraft *draft = p.unsyncedDrafts[p.currentDraftKey];
     VERIFY(draft.unverifiedWritePending && draft.didIssuePrePasteClear && !draft.payloadWriteAttempted &&
            !p.pasteKeys && !p.submissionRequests && p.deleteKeys == 1);
+    VERIFY([p.txTraceRecords.lastObject[@"paste_attempt_plan"] isEqual:@"clear_unverified"]);
     p.nativeValue = @""; p.acceptsPaste = YES;
     [p syncAndSend]; VERIFY(R11WaitForSync(p));
     VERIFY(p.pasteKeys == 1 && p.sentRecords == 1 && p.deleteKeys == 1);

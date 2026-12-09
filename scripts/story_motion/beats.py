@@ -1,14 +1,14 @@
 """Contracts shared by production story compilers and disk validation."""
 from itertools import groupby
 
-FPS = 24
+FPS = 48
 BEAT_TICKS = 48
 BEATS = ('准备', '行动', '意外', '化解', '归位')
 STORY_TICKS = BEAT_TICKS * len(BEATS)
 
 
 def check_exposures(schedule):
-    assert len(schedule) == STORY_TICKS, 'five two-second beats required'
+    assert len(schedule) == STORY_TICKS, 'five 48-tick beats required'
     assert schedule[0] == schedule[-1] == 0, 'loop must return to first drawing'
     lengths = [sum(1 for _ in group) for _, group in groupby(schedule)]
     assert max(lengths) <= 8 and lengths[0] + lengths[-1] <= 8, 'held image exceeds eight ticks'

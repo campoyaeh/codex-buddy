@@ -159,7 +159,8 @@ static id CacheFirstFrame(NSString *clip, id sheet, NSUInteger columns, NSUInteg
 - (NSTimeInterval)pairDuration {
     NSTimeInterval cycle = self.clipDuration;
     NSUInteger repeats = [(self.displayedSpec ?: PartnerClipSpec(self.displayedClip))[@"cyclesPerPair"] unsignedIntegerValue];
-    if (self.displayedSpec[@"schedule"]) repeats = MAX(repeats, (NSUInteger)ceil(8.0 / cycle));
+    BOOL fiveSecondStory = [self.displayedSpec[@"fps"] isEqual:@48] && _frameRects.count == 240;
+    if (self.displayedSpec[@"schedule"] && !fiveSecondStory) repeats = MAX(repeats, (NSUInteger)ceil(8.0 / cycle));
     return cycle * repeats;
 }
 - (void)automaticPair:(NSTimer *)timer {

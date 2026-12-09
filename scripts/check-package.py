@@ -61,7 +61,7 @@ for clip,spec in motion.items():
     human=role.startswith('avatar_') and role!='avatar_foldcat';w,h=(250,200) if human else (160,128)
     assert spec['cols']==16 and type(spec['rows']) is int and 1<=spec['rows']<=8
     schedule=spec['schedule']
-    assert spec['fps']==24 and spec['cyclesPerPair']==1 and len(schedule)==240 and schedule[0]==schedule[-1]==0
+    assert spec['fps']==48 and spec['cyclesPerPair']==1 and len(schedule)==240 and schedule[0]==schedule[-1]==0
     holds=[sum(1 for _ in run) for _,run in groupby(schedule)]
     assert max(holds)<=8 and holds[0]+holds[-1]<=8
     assert all(type(i) is int and 0<=i<16*spec['rows'] for i in spec['schedule'])
