@@ -931,6 +931,216 @@ class IntegrationTests(unittest.TestCase):
         self.assertNotIn('cyc-a', resolved)
         self.assertNotIn('cyc-b', resolved)
 
+    def test_cospan_pruned_job_falls_back_to_sessions_without_guessing_unrelated_parent(self):
+        import task_monitor as tm
+        now = int(p.time.time())
+        codex_db = self.home / '.codex/state_5.sqlite'
+        codex_db.parent.mkdir(parents=True, exist_ok=True)
+        rollout_done = self.home / '.codex/rollout-done.jsonl'
+        rollout_done.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 't-done'}}) + '\n'
+            + json.dumps({'type': 'event_msg', 'payload': {'type': 'task_complete', 'turn_id': 't-done'}}) + '\n'
+        )
+        rollout_run = self.home / '.codex/rollout-run.jsonl'
+        rollout_run.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 't-run'}}) + '\n'
+        )
+        rollout_parent = self.home / '.codex/rollout-parent.jsonl'
+        rollout_parent.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 't-parent'}}) + '\n'
+            + json.dumps({'type': 'response_item', 'payload': {
+                'type': 'function_call_output', 'call_id': 'c1',
+                'output': 'dispatched codex-261208060000-cafe01'
+            }}) + '\n'
+        )
+        rollout_owned = self.home / '.codex/rollout-owned.jsonl'
+        rollout_owned.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 't-owned'}}) + '\n'
+        )
+        with sqlite3.connect(codex_db) as con:
+            con.execute(
+                "CREATE TABLE threads (id TEXT, name TEXT, title TEXT, cwd TEXT, rollout_path TEXT, "
+                "archived INTEGER, thread_source TEXT, attached_thread_parent_id TEXT, updated_at INTEGER)"
+            )
+            con.executemany(
+                "INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)",
+                [
+                    ('codex-pruned-done', '[任务] 旧已完成扫描', '[任务] 旧已完成扫描', '/tmp/SmartBiz',
+                     str(rollout_done), 0, 'user', None, now - 10),
+                    ('codex-pruned-run', '[角色] 仍在运行的孤儿终审', '[角色] 仍在运行的孤儿终审', '/tmp/SmartBiz',
+                     str(rollout_run), 0, 'user', None, now - 5),
+                    ('codex-parent-live', 'Codex 主任务', 'Codex 主任务', '/tmp/SmartBiz',
+                     str(rollout_parent), 0, 'user', None, now - 2),
+                    ('codex-pruned-owned', '[任务] 归属可由 rollout 找回', '[任务] 归属可由 rollout 找回', '/tmp/SmartBiz',
+                     str(rollout_owned), 0, 'user', None, now - 1),
+                ],
+            )
+        # Unrelated active Antigravity task in the same project must NOT adopt pruned sessions.
+        bridge.receive('antigravity', 'PreInvocation', {
+            'conversationId': 'ag-unrelated', 'lastUserInput': '优化录音卡连接与设备列表流程',
+            'workspacePaths': ['/tmp/SmartBiz'],
+        }, self.data)
+        state_file = self.home / '.cospan/trajectories/SmartBiz-pruned/state.json'
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({
+            'jobs': [],
+            'sessions': {
+                'codex-261208042724-dead01': {'target': 'codex', 'conversation_id': 'codex-pruned-done', 'updated_at': '2026-12-08T04:30:20Z'},
+                'codex-261208050000-beef01': {'target': 'codex', 'conversation_id': 'codex-pruned-run', 'updated_at': '2026-12-08T05:00:00Z'},
+                'codex-261208060000-cafe01': {'target': 'codex', 'conversation_id': 'codex-pruned-owned', 'updated_at': '2026-12-08T06:00:00Z'},
+            },
+        }))
+        codex_mon = tm.Monitor(data=self.data, database=codex_db)
+        um = p.UnifiedMonitor(self.data, codex=codex_mon, home=self.home)
+        um.tick()
+        snap = p.read_json(self.data / 'snapshot.json')
+        top_by_id = {t['id']: t for t in snap['tasks']}
+        # Pruned completed cospan child must NOT leak to top level and must NOT be mis-attached to ag-unrelated.
+        self.assertNotIn('codex-pruned-done', top_by_id)
+        self.assertEqual(top_by_id['antigravity:ag-unrelated'].get('subtasks', []), [])
+        # Pruned running cospan orphan remains visible at top level instead of disappearing silently.
+        self.assertIn('codex-pruned-run', top_by_id)
+        # Pruned child whose job_id is still referenced in a Codex parent's rollout still attaches accurately.
+        self.assertNotIn('codex-pruned-owned', top_by_id)
+        self.assertEqual(
+            [s['id'] for s in top_by_id['codex-parent-live'].get('subtasks', [])],
+            ['codex-pruned-owned'],
+        )
+
+    def test_cospan_links_persist_parent_attribution_after_job_pruning_and_restart(self):
+        import task_monitor as tm
+        now = int(p.time.time())
+        codex_db = self.home / '.codex/state_5.sqlite'
+        codex_db.parent.mkdir(parents=True, exist_ok=True)
+        rollout_child = self.home / '.codex/rollout-child.jsonl'
+        rollout_child.write_text(
+            json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 't-child'}}) + '\n'
+            + json.dumps({'type': 'event_msg', 'payload': {'type': 'task_complete', 'turn_id': 't-child'}}) + '\n'
+        )
+        with sqlite3.connect(codex_db) as con:
+            con.execute(
+                "CREATE TABLE threads (id TEXT, name TEXT, title TEXT, cwd TEXT, rollout_path TEXT, "
+                "archived INTEGER, thread_source TEXT, attached_thread_parent_id TEXT, updated_at INTEGER)"
+            )
+            con.execute(
+                "INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)",
+                ('codex-child-persist', '[任务] 跨淘汰子任务', '[任务] 跨淘汰子任务', '/tmp/SmartBiz',
+                 str(rollout_child), 0, 'user', None, now),
+            )
+        bridge.receive('antigravity', 'PreInvocation', {
+            'conversationId': 'ag-real-parent', 'lastUserInput': '真实主任务',
+            'workspacePaths': ['/tmp/SmartBiz'],
+        }, self.data)
+        bridge.receive('antigravity', 'PreInvocation', {
+            'conversationId': 'ag-other-parent', 'lastUserInput': '同项目其他主任务',
+            'workspacePaths': ['/tmp/SmartBiz'],
+        }, self.data)
+        state_file = self.home / '.cospan/trajectories/SmartBiz-persist/state.json'
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({
+            'jobs': [{
+                'id': 'codex-261209010101-abcdef',
+                'target': 'codex',
+                'status': 'done',
+                'model': 'gpt-6.1-sol',
+                'cwd': '/tmp/SmartBiz',
+                'caller_host': 'antigravity',
+                'caller_session_id': 'ag-real-parent',
+                'conversation_id': 'codex-child-persist',
+                'started_at': '2026-12-09T01:01:01Z',
+            }],
+            'sessions': {
+                'codex-261209010101-abcdef': {
+                    'target': 'codex',
+                    'conversation_id': 'codex-child-persist',
+                    'updated_at': '2026-12-09T01:05:00Z',
+                },
+            },
+        }))
+        # Tick 1 observes live job and persists link in cospan-links.json.
+        um1 = p.UnifiedMonitor(self.data, codex=tm.Monitor(data=self.data, database=codex_db), home=self.home)
+        um1.tick()
+        links_file = self.data / 'cospan-links.json'
+        self.assertTrue(links_file.exists())
+        self.assertEqual(
+            p.read_json(links_file)['links']['codex-child-persist']['caller_session_id'],
+            'ag-real-parent',
+        )
+
+        # Simulate cospan pruning the old job from jobs[] (leaving only sessions) and monitor restart.
+        state_file.write_text(json.dumps({
+            'jobs': [],
+            'sessions': {
+                'codex-261209010101-abcdef': {
+                    'target': 'codex',
+                    'conversation_id': 'codex-child-persist',
+                    'updated_at': '2026-12-09T01:05:00Z',
+                },
+            },
+        }))
+        um2 = p.UnifiedMonitor(self.data, codex=tm.Monitor(data=self.data, database=codex_db), home=self.home)
+        um2.tick()
+        snap = p.read_json(self.data / 'snapshot.json')
+        top_by_id = {t['id']: t for t in snap['tasks']}
+        self.assertNotIn('codex-child-persist', top_by_id)
+        self.assertEqual(
+            [s['id'] for s in top_by_id['antigravity:ag-real-parent'].get('subtasks', [])],
+            ['codex-child-persist'],
+        )
+        self.assertEqual(top_by_id['antigravity:ag-other-parent'].get('subtasks', []), [])
+        hist_by_id = {h['id']: h for h in snap['history']}
+        self.assertEqual(
+            [s['id'] for s in hist_by_id['antigravity:ag-real-parent'].get('subtasks', [])],
+            ['codex-child-persist'],
+        )
+
+        # Same job_id re-appearing without caller_session_id must keep cached parent attribution.
+        state_file.write_text(json.dumps({
+            'jobs': [{
+                'id': 'codex-261209010101-abcdef',
+                'target': 'codex',
+                'status': 'done',
+                'model': '',
+                'cwd': '/tmp/SmartBiz',
+                'caller_host': '',
+                'caller_session_id': '',
+                'conversation_id': 'codex-child-persist',
+                'started_at': '2026-12-09T01:01:01Z',
+            }],
+        }))
+        um3 = p.UnifiedMonitor(self.data, codex=tm.Monitor(data=self.data, database=codex_db), home=self.home)
+        um3.tick()
+        snap3 = p.read_json(self.data / 'snapshot.json')
+        top3 = {t['id']: t for t in snap3['tasks']}
+        self.assertEqual(
+            [s['id'] for s in top3['antigravity:ag-real-parent'].get('subtasks', [])],
+            ['codex-child-persist'],
+        )
+        self.assertEqual(top3['antigravity:ag-other-parent'].get('subtasks', []), [])
+
+        # Cold-loading an oversized cospan-links.json enforces COSPAN_LINKS_MAX immediately.
+        oversized = {
+            'version': 1,
+            'links': {
+                f'codex-old-{i}': {
+                    'id': f'codex-261201000000-{i:06x}',
+                    'target': 'codex',
+                    'provider': 'codex',
+                    'model': 'gpt-6.1-sol',
+                    'cwd': '/tmp/SmartBiz',
+                    'caller_host': 'antigravity',
+                    'caller_session_id': 'ag-real-parent',
+                    'started': 1000 + i,
+                }
+                for i in range(p.COSPAN_LINKS_MAX + 30)
+            },
+        }
+        p.atomic_json(links_file, oversized)
+        loaded = p._load_cospan_links(links_file)
+        self.assertEqual(len(loaded), p.COSPAN_LINKS_MAX)
+        self.assertNotIn('codex-old-0', loaded)
+        self.assertIn(f'codex-old-{p.COSPAN_LINKS_MAX + 29}', loaded)
+
     def test_antigravity_pre_tool_use_matcher_and_pending_waiting_ledger(self):
         events = setup.SPECS['antigravity'][0][2]
         self.assertIn('PreToolUse', events)

@@ -1284,6 +1284,9 @@ COSPAN_TARGET_PROVIDER = {
 COSPAN_STOPPED_STATUSES = {'canceled', 'cancelled', 'failed', 'timeout', 'error', 'aborted'}
 
 
+COSPAN_LINKS_MAX = 500
+
+
 def _cospan_sig(home):
     root = home / '.cospan/trajectories'
     if not root.exists():
@@ -1291,42 +1294,117 @@ def _cospan_sig(home):
     return tuple(sorted((str(p), _file_sig(p)) for p in root.glob('*/state.json')))
 
 
+def _trim_cospan_links(links):
+    ordered = sorted(
+        links.items(),
+        key=lambda kv: (kv[1].get('started', 0), kv[0]),
+        reverse=True,
+    )[:COSPAN_LINKS_MAX]
+    return dict(ordered)
+
+
+def _load_cospan_links(path):
+    raw = read_json(path, {})
+    if not isinstance(raw, dict):
+        return {}
+    links = raw.get('links')
+    if not isinstance(links, dict):
+        return {}
+    cleaned = {}
+    for task_id, item in links.items():
+        if not isinstance(task_id, str) or not task_id or not isinstance(item, dict):
+            continue
+        job_id = str(item.get('id') or '')
+        provider = str(item.get('provider') or '')
+        if not job_id or not provider:
+            continue
+        cleaned[task_id] = {
+            'id': job_id,
+            'target': str(item.get('target') or ''),
+            'provider': provider,
+            'model': str(item.get('model') or ''),
+            'cwd': str(item.get('cwd') or ''),
+            'caller_host': str(item.get('caller_host') or '').lower(),
+            'caller_session_id': str(item.get('caller_session_id') or ''),
+            'started': parse_timestamp(item.get('started')),
+        }
+    return _trim_cospan_links(cleaned)
+
+
+def _save_cospan_links(path, links):
+    trimmed = _trim_cospan_links(links)
+    atomic_json(path, {'version': 1, 'links': trimmed})
+    return trimmed
+
+
 def load_cospan_jobs(home):
     root = home / '.cospan/trajectories'
     if not root.exists():
         return {}
     by_task_id = {}
+    session_fallbacks = {}
     for path in sorted(root.glob('*/state.json')):
         data = read_json(path, {})
-        if not isinstance(data.get('jobs'), list):
-            continue
-        for job in data['jobs']:
-            if not isinstance(job, dict):
-                continue
-            job_id = job.get('id')
-            conv = job.get('conversation_id')
-            if not job_id or not conv:
-                continue
-            target = str(job.get('target') or '').lower()
-            provider = COSPAN_TARGET_PROVIDER.get(target, target)
-            if not provider:
-                continue
-            task_id = str(conv) if provider == 'codex' else f'{provider}:{conv}'
-            started = parse_timestamp(job.get('started_at'))
-            previous = by_task_id.get(task_id)
-            if previous and previous.get('started', 0) > started:
-                continue
-            by_task_id[task_id] = {
-                'id': str(job_id),
-                'target': target,
-                'provider': provider,
-                'status': str(job.get('status') or '').lower(),
-                'model': str(job.get('model') or ''),
-                'cwd': str(job.get('cwd') or ''),
-                'caller_host': str(job.get('caller_host') or '').lower(),
-                'caller_session_id': str(job.get('caller_session_id') or ''),
-                'started': started,
-            }
+        if isinstance(data.get('jobs'), list):
+            for job in data['jobs']:
+                if not isinstance(job, dict):
+                    continue
+                job_id = job.get('id')
+                conv = job.get('conversation_id')
+                if not job_id or not conv:
+                    continue
+                target = str(job.get('target') or '').lower()
+                provider = COSPAN_TARGET_PROVIDER.get(target, target)
+                if not provider:
+                    continue
+                task_id = str(conv) if provider == 'codex' else f'{provider}:{conv}'
+                started = parse_timestamp(job.get('started_at'))
+                previous = by_task_id.get(task_id)
+                if previous and previous.get('started', 0) > started:
+                    continue
+                by_task_id[task_id] = {
+                    'id': str(job_id),
+                    'target': target,
+                    'provider': provider,
+                    'status': str(job.get('status') or '').lower(),
+                    'model': str(job.get('model') or ''),
+                    'cwd': str(job.get('cwd') or ''),
+                    'caller_host': str(job.get('caller_host') or '').lower(),
+                    'caller_session_id': str(job.get('caller_session_id') or ''),
+                    'started': started,
+                }
+        sessions = data.get('sessions')
+        if isinstance(sessions, dict):
+            for job_id, sess in sessions.items():
+                if not job_id or not isinstance(sess, dict):
+                    continue
+                conv = sess.get('conversation_id')
+                if not conv:
+                    continue
+                target = str(sess.get('target') or '').lower()
+                provider = COSPAN_TARGET_PROVIDER.get(target, target)
+                if not provider:
+                    continue
+                task_id = str(conv) if provider == 'codex' else f'{provider}:{conv}'
+                updated = parse_timestamp(sess.get('updated_at'))
+                previous = session_fallbacks.get(task_id)
+                if previous and previous.get('started', 0) > updated:
+                    continue
+                session_fallbacks[task_id] = {
+                    'id': str(job_id),
+                    'target': target,
+                    'provider': provider,
+                    'status': '',
+                    'model': '',
+                    'cwd': '',
+                    'caller_host': '',
+                    'caller_session_id': '',
+                    'started': updated,
+                    'from_sessions_only': True,
+                }
+    for task_id, fallback in session_fallbacks.items():
+        if task_id not in by_task_id:
+            by_task_id[task_id] = fallback
     return by_task_id
 
 
@@ -1451,6 +1529,8 @@ def _find_cospan_parent(key, entry, pool, cospan_jobs, job_owners, updated_fn):
             ):
                 return owner
             return None
+        if job.get('from_sessions_only') or job.get('from_cache_only'):
+            return None
     # Fallback for brand-new cospan tasks before job_id/conversation_id links appear:
     # match non-cospan parent in the same project (preferring explicit caller_host and collab threads).
     project = entry.get('project') or (Path(job['cwd']).name if job and job.get('cwd') else '')
@@ -1536,6 +1616,7 @@ class UnifiedMonitor:
         self._ag_ann_sigs = {}
         self._ag_ann_cache = {}
         self._cospan_sig = None
+        self._cospan_links = _load_cospan_links(self.data / 'cospan-links.json')
         self._cospan_jobs_cache = {}
         self._installed_changed = True
 
@@ -1676,8 +1757,46 @@ class UnifiedMonitor:
             any_changed = True
 
         cospan_sig = _cospan_sig(self.home)
-        if cospan_sig != self._cospan_sig:
-            self._cospan_jobs_cache = load_cospan_jobs(self.home)
+        if cospan_sig != self._cospan_sig or (self._cospan_links and not self._cospan_jobs_cache):
+            live_jobs = load_cospan_jobs(self.home)
+            links_changed = False
+            effective_live = {}
+            for task_id, job in live_jobs.items():
+                if job.get('from_sessions_only'):
+                    effective_live[task_id] = job
+                    continue
+                record = {
+                    'id': job['id'],
+                    'target': job['target'],
+                    'provider': job['provider'],
+                    'model': job['model'],
+                    'cwd': job['cwd'],
+                    'caller_host': job['caller_host'],
+                    'caller_session_id': job['caller_session_id'],
+                    'started': job['started'],
+                }
+                prev = self._cospan_links.get(task_id)
+                if prev and prev.get('id') == record['id']:
+                    for field in ('caller_session_id', 'caller_host', 'model', 'cwd'):
+                        if not record[field] and prev.get(field):
+                            record[field] = prev[field]
+                effective_live[task_id] = dict(record, status=job.get('status', ''))
+                if prev is None or (prev.get('started', 0) <= record['started'] and prev != record):
+                    self._cospan_links[task_id] = record
+                    links_changed = True
+            if links_changed:
+                try:
+                    self._cospan_links = _save_cospan_links(self.data / 'cospan-links.json', self._cospan_links)
+                except OSError:
+                    pass
+            merged_jobs = {}
+            for task_id, cached in self._cospan_links.items():
+                merged_jobs[task_id] = dict(cached, status='', from_cache_only=True)
+            for task_id, job in effective_live.items():
+                if job.get('from_sessions_only') and task_id in merged_jobs:
+                    continue
+                merged_jobs[task_id] = job
+            self._cospan_jobs_cache = merged_jobs
             self._cospan_sig = cospan_sig
             any_changed = True
         cospan_jobs = self._cospan_jobs_cache

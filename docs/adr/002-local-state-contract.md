@@ -12,6 +12,7 @@
 | `integrations.json` | integrations.py → 接入展示 / 聚合 | 逐来源接入结果；修改外部客户端配置须保留用户原有命令及非本工具字段。 |
 | `session.json` | UnifiedMonitor → 内部 / 兼容使用者 | 内部会话状态，保持原顶层格式，不直接向 UI 发布。 |
 | `native-state.json` | UnifiedMonitor → 启动恢复 | 来源未读与启动基线，保持原顶层格式。 |
+| `cospan-links.json` | UnifiedMonitor → 启动恢复 / 归属回填 | `version:1`、`links:{task_id → 路由元数据}`，仅保存从 cospan `jobs` 观测到的无正文归属信息（最多保留最近 500 条），0600 原子写；避免旧 job 被 cospan 淘汰后丢失父子归属。 |
 | `input-mirror-history.json` | InputMirrorHistoryStore → 输入历史 | `version:1`、`retentionDays:7`、`entries:[]`；最多 200 条，未发送草稿另行保护。主线程冻结模型快照，后台串行按代数合并并原子写入。 |
 | `input-mirror-event-diagnostics.json` | 编辑器与观察调度器 → 本机零正文事件诊断 | `records:[]`、`observation:[]` 各最多 64 条，仅事件来源/按键类别枚举、布尔、时间与有限计数；不存原始字符、正文、标题或路径；后台合并原子写，0600 权限。 |
 | `input-mirror-ack-diagnostics.json` | InputMirrorController → 本机确认状态诊断 | `records:[]` 最多 32 条，`tx_records:[]` 最多 24 条，两个环独立淘汰；同目录 0600 临时文件完整写入后原子替换。仅保存固定枚举、布尔、AX 错误整数、相对毫秒与 0/1/>1 分桶；独立于正文历史与既有内存诊断。 |

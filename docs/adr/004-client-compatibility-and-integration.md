@@ -28,7 +28,7 @@
 ## 状态与来源差异
 
 - 来源 + 会话组成唯一标识；Codex 保留历史 ID，兼容已读 / 移除记录。明确开始、工具、权限、结构化提问、结束与退出分别处理；旧 turn 的迟到结束不能结束新任务，子 Agent 结束不能直接完成父任务。
-- cospan 协同子任务按 `caller_session_id`（兼容 Codex 裸 ID 与 `caller_host` / `provider:session` 前缀格式）与 Codex rollout 归属聚合到对应主任务（含 Codex、Antigravity 等跨宿主父任务）的 `subtasks`；缺少显式归属时的同项目兜底只匹配非 cospan 父任务，并收敛多级父链防环。
+- cospan 协同子任务按 `caller_session_id`（兼容 Codex 裸 ID 与 `caller_host` / `provider:session` 前缀格式）与 Codex rollout 归属聚合到对应主任务（含 Codex、Antigravity 等跨宿主父任务）的 `subtasks`；缺少显式归属时的同项目兜底只匹配非 cospan 父任务，并收敛多级父链防环。采集器同时持久化已观测到的 cospan 归属元数据到 `cospan-links.json`（上限 500 条），并兼容读取 `state.json` 的 `sessions` 识别已被 cospan 淘汰出 `jobs` 的旧子任务：无持久化父归属的旧 `sessions` 记录不参与同项目兜底，避免错挂无关主任务，且已完成的孤儿旧子任务不再泄漏到顶层活跃列表。
 - Antigravity 注册 `PreInvocation`、`PreToolUse`（精准匹配 `ask_question`/`notify_user` 等交互提问工具，不拦截常规工具）、`PostToolUse` 与 `Stop`，并通过 `pending` 账本隔离并发工具与维护同轮重复等待代次；`Stop` 错误/取消判定优先于 `fullyIdle=false`，正常 `fullyIdle=false` 保持运行。结合 `conversation_summaries.db` 与 `annotations/*.pbtxt` 补齐真实标题、项目名、原生桌面活跃发现、`WAITING` 校正、漏 `Stop`/后台任务结束转完成（经 `transcript.jsonl` 尾部完整非错误校验）及 `last_user_view_time` 原生已读消除；已归档、被终止及非 cospan CLI 会话不进入活跃列表。正常 CLI 退出保留已有未读完成结果；错误、取消与异常退出不触发成功庆祝。
 - 无原生已读回执的来源首次只建基线，不恢复全部历史完成提醒；之后观察到的未读完成持久保留。成功跳转才将待输入 / 完成标为本工具已读；打开失败或仅复制命令时保留提醒，不改其他客户端原生已读。
 - 单来源失败展示原因，其他来源继续采集；运行 / 等待事件超过 24 小时无新事件时退出活跃列表，不推断为完成。来源禁用只过滤展示。
