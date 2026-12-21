@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
 """Read Codex's local event journal and publish an atomic floating-panel snapshot."""
 import argparse
+from bisect import bisect_right
 from contextlib import closing
 import fcntl
 import json
 import math
 import os
 from pathlib import Path
-import re
 import sqlite3
 import time
 
 HOME = Path.home() / '.codex'
 DATA = Path(os.environ.get('TASK_PANEL_DATA_DIR', str(HOME / 'task-manager')))
 TERMINAL = {'task_complete', 'turn_aborted'}
-COSPAN_JOB_RE = re.compile(
-    rb'\b(?:agy|dsh|claude|codex|gemini|kimi|qwen|opencode|cursor|codebuddy|minimax)-\d{12}-[0-9a-f]{6}\b'
-)
 
 
 # Preserve direct importlib loading used by standalone callers and tests.
@@ -32,6 +29,35 @@ def plain(content):
     if isinstance(content, list):
         return '\n'.join(x.get('text', '') for x in content if isinstance(x, dict) and isinstance(x.get('text'), str))
     return ''
+
+
+def cospan_receipt(line, thread):
+    """Only the completed dispatch call owns a job. Waits and quoted IDs do not."""
+    if b'"McpToolCall"' not in line or b'"cospan"' not in line:
+        return None
+    try:
+        record = json.loads(line)
+        event = record['payload']
+        item = event['item']
+        result = item['result']
+        if (record['type'] != 'event_msg' or event['type'] != 'item_completed'
+                or event.get('thread_id', thread) != thread
+                or item['type'] != 'McpToolCall' or item['server'] != 'cospan'
+                or item['tool'] not in ('cospan_send', 'cospan_flow')
+                or item['status'] != 'completed' or result.get('isError')):
+            return None
+        for part in result['content']:
+            if not isinstance(part, dict) or part.get('type') != 'text':
+                continue
+            payload = json.loads(part['text'])
+            job_id = payload.get('job_id')
+            if item['tool'] == 'cospan_flow':
+                job_id = payload.get('flow_id') or job_id
+            if isinstance(job_id, str) and job_id:
+                return job_id
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    return None
 
 
 def apply_record(task, record):
@@ -161,6 +187,7 @@ class Monitor:
         self._dismissed_sig = None
         self._ordered_cache = []
         self.rollout_paths = {}
+        self._thread_created = {}
         self._cospan_job_cache = {}
         self.changed = True
 
@@ -181,8 +208,8 @@ class Monitor:
         if cached and cached['signature'] == sig:
             return cached['jobs']
         inode, size, _ = sig
-        if cached and cached['inode'] == inode and size >= cached['offset']:
-            start = max(0, cached['offset'] - 64)
+        if cached and cached['inode'] == inode and size > cached['signature'][1]:
+            start = cached['offset']
             jobs = set(cached['jobs'])
         else:
             start = 0
@@ -191,12 +218,16 @@ class Monitor:
             with path.open('rb') as handle:
                 if start:
                     handle.seek(start)
-                data = handle.read()
+                for line in handle:
+                    if not line.endswith(b'\n'):
+                        break
+                    start += len(line)
+                    job_id = cospan_receipt(line, thread)
+                    if job_id:
+                        jobs.add(job_id)
         except OSError:
             return jobs
-        for match in COSPAN_JOB_RE.findall(data):
-            jobs.add(match.decode('ascii', errors='ignore'))
-        self._cospan_job_cache[thread] = {'signature': sig, 'inode': inode, 'offset': size, 'jobs': jobs}
+        self._cospan_job_cache[thread] = {'signature': sig, 'inode': inode, 'offset': start, 'jobs': jobs}
         return jobs
 
     def cospan_job_owners(self, target_jobs, active_ids=None, history_ids=None):
@@ -206,23 +237,41 @@ class Monitor:
         remaining = set(target_jobs)
         owners = {}
         active_set = set(active_ids or ())
-        # Check active Codex threads first, then recent history threads (newest first).
-        ordered_threads = []
-        seen = set()
-        for tid in active_set:
-            if tid in self.rollout_paths and tid not in seen:
-                ordered_threads.append(tid)
-                seen.add(tid)
-        for entry in sorted(self.history, key=lambda item: -item.get('updated', 0)):
-            tid = entry.get('id')
-            if tid in self.rollout_paths and tid not in seen:
-                if history_ids is None or tid in history_ids:
-                    ordered_threads.append(tid)
-                    seen.add(tid)
-        # Only scan up to the most recent 60 Codex threads to stay fast.
-        for tid in ordered_threads[:60]:
+        # Rank older project threads close to the dispatch ahead of unrelated recent
+        # history. Project and time only guide the bounded search, never attribution.
+        starts = {}
+        unscoped = []
+        metadata = target_jobs.values() if isinstance(target_jobs, dict) else ()
+        for job in metadata:
+            if not job.get('started'):
+                continue
+            if job.get('cwd'):
+                starts.setdefault(Path(job['cwd']).name, []).append(job['started'])
+            else:
+                # Pruned sessions retain the job ID and time but no workspace.
+                unscoped.append(job['started'])
+        for times in starts.values():
+            times.sort()
+        unscoped.sort()
+
+        def rank(entry):
+            updated = entry.get('updated', 0)
+            if entry['id'] in active_set:
+                return (0, -updated)
+            created = self._thread_created.get(entry['id'], 0)
+            for priority, times in ((1, starts.get(entry.get('project'), ())), (2, unscoped)):
+                index = bisect_right(times, updated + 1)
+                if index and times[index - 1] >= created - 1:
+                    return (priority, -updated)
+            return (3, -updated)
+
+        candidates = [entry for entry in self.history if entry['id'] in self.rollout_paths
+                      and entry['id'] in self.cache
+                      and (history_ids is None or entry['id'] in history_ids or entry['id'] in active_set)]
+        for entry in sorted(candidates, key=rank)[:60]:
             if not remaining:
                 break
+            tid = entry['id']
             found = self._scan_rollout_cospan_jobs(tid, self.rollout_paths[tid])
             matched = remaining & found
             for job_id in matched:
@@ -247,6 +296,7 @@ class Monitor:
                 updated = 'updated_at * 1000' if 'updated_at' in columns else '0'
                 if 'updated_at_ms' in columns:
                     updated = f'COALESCE(updated_at_ms, {updated})'
+                created = 'created_at' if 'created_at' in columns else '0'
                 filters = [
                     "archived=0",
                     "thread_source IN ('user','automation','agent_created_thread')",
@@ -257,7 +307,7 @@ class Monitor:
                 if 'agent_path' in columns:
                     filters.append("(agent_path IS NULL OR agent_path = '')")
                 rows = connection.execute(
-                    f"SELECT {updated}, id, COALESCE(NULLIF(name,''),title), cwd, rollout_path "
+                    f"SELECT {updated}, id, COALESCE(NULLIF(name,''),title), cwd, rollout_path, {created} "
                     f"FROM threads WHERE {' AND '.join(filters)}"
                 ).fetchall()
                 return has_receipts, receipts, rows
@@ -277,10 +327,12 @@ class Monitor:
                     with closing(sqlite3.connect(self.database.as_uri() + '?mode=ro', uri=True, timeout=2)) as connection:
                         has_receipts, receipts, rows = load_db(connection)
             self._db_sig = db_sig
+            self._thread_created = {thread: created for _, thread, _, _, _, created in rows
+                                    if isinstance(created, (int, float))}
             rows = [(updated if isinstance(updated, (int, float)) and math.isfinite(updated) else 0,
                      thread, title if isinstance(title, str) and title.strip() else 'Codex 对话',
                      cwd if isinstance(cwd, str) else '', filename if isinstance(filename, str) else '')
-                    for updated, thread, title, cwd, filename in rows if isinstance(thread, str) and thread.strip()]
+                    for updated, thread, title, cwd, filename, _ in rows if isinstance(thread, str) and thread.strip()]
             self._rows_cache = rows
             self._receipts_cache = receipts
             self._has_receipts = bool(has_receipts)

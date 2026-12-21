@@ -31,6 +31,12 @@ class IntegrationTests(unittest.TestCase):
         monitor.tick()
         return monitor
 
+    def dispatch_record(self, thread, job_id):
+        item = dict(type='McpToolCall', server='cospan', tool='cospan_send', status='completed',
+                    result={'content': [{'type': 'text', 'text': json.dumps({'job_id': job_id})}]})
+        return json.dumps(dict(type='event_msg', payload=dict(
+            type='item_completed', thread_id=thread, item=item))) + '\n'
+
     def qianwen_fixture(self, **metadata):
         sessions = self.home / 'Library/Application Support/Qianwen/qwen-agent/account/projects/project/sessions'
         p.atomic_json(sessions / 'sessions.json', dict(schemaVersion=1, threads=[
@@ -572,8 +578,9 @@ class IntegrationTests(unittest.TestCase):
         rollout_a = self.home / '.codex/rollout-a.jsonl'
         rollout_a.write_text(
             json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 'turn-a'}}) + '\n'
-            + json.dumps({'type': 'response_item', 'payload': {'type': 'function_call_output', 'call_id': 'c1',
-                                                               'output': 'started agy-261123150255-2745ae and dsh-261123150446-473b76 and agy-261123150500-deadbe'}}) + '\n'
+            + self.dispatch_record('codex-parent-a', 'agy-261123150255-2745ae')
+            + self.dispatch_record('codex-parent-a', 'dsh-261123150446-473b76')
+            + self.dispatch_record('codex-parent-a', 'agy-261123150500-deadbe')
         )
         with sqlite3.connect(codex_db) as con:
             con.execute(
@@ -948,10 +955,7 @@ class IntegrationTests(unittest.TestCase):
         rollout_parent = self.home / '.codex/rollout-parent.jsonl'
         rollout_parent.write_text(
             json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 't-parent'}}) + '\n'
-            + json.dumps({'type': 'response_item', 'payload': {
-                'type': 'function_call_output', 'call_id': 'c1',
-                'output': 'dispatched codex-261208060000-cafe01'
-            }}) + '\n'
+            + self.dispatch_record('codex-parent-live', 'codex-261208060000-cafe01')
         )
         rollout_owned = self.home / '.codex/rollout-owned.jsonl'
         rollout_owned.write_text(
@@ -1000,7 +1004,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(top_by_id['antigravity:ag-unrelated'].get('subtasks', []), [])
         # Pruned running cospan orphan remains visible at top level instead of disappearing silently.
         self.assertIn('codex-pruned-run', top_by_id)
-        # Pruned child whose job_id is still referenced in a Codex parent's rollout still attaches accurately.
+        # A dispatch receipt in the parent's rollout can still recover a pruned child.
         self.assertNotIn('codex-pruned-owned', top_by_id)
         self.assertEqual(
             [s['id'] for s in top_by_id['codex-parent-live'].get('subtasks', [])],

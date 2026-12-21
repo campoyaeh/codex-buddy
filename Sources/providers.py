@@ -1326,6 +1326,8 @@ def _load_cospan_links(path):
             'cwd': str(item.get('cwd') or ''),
             'caller_host': str(item.get('caller_host') or '').lower(),
             'caller_session_id': str(item.get('caller_session_id') or ''),
+            'flow_id': str(item.get('flow_id') or ''),
+            'timeout_at': parse_timestamp(item.get('timeout_at')),
             'started': parse_timestamp(item.get('started')),
         }
     return _trim_cospan_links(cleaned)
@@ -1346,6 +1348,8 @@ def load_cospan_jobs(home):
     for path in sorted(root.glob('*/state.json')):
         data = read_json(path, {})
         if isinstance(data.get('jobs'), list):
+            flows = {str(j['id']): j for j in data['jobs']
+                     if isinstance(j, dict) and j.get('target') == 'flow' and j.get('id')}
             for job in data['jobs']:
                 if not isinstance(job, dict):
                     continue
@@ -1362,15 +1366,26 @@ def load_cospan_jobs(home):
                 previous = by_task_id.get(task_id)
                 if previous and previous.get('started', 0) > started:
                     continue
+                flow_id = str(job.get('flow_id') or '')
+                parent_id = str(job.get('parent_job_id') or '')
+                if not flow_id and (parent_id in flows or parent_id.startswith('flow-')):
+                    flow_id = parent_id
+                flow = flows.get(flow_id, {})
+                caller = job.get('caller_session_id') or flow.get('caller_session_id')
+                host = job.get('caller_host') or flow.get('caller_host')
+                status = str(job.get('status') or '').lower()
+                hard_timeout = status == 'attention' and job.get('reason') == 'hard_timeout'
                 by_task_id[task_id] = {
                     'id': str(job_id),
                     'target': target,
                     'provider': provider,
-                    'status': str(job.get('status') or '').lower(),
+                    'status': 'hard_timeout' if hard_timeout else status,
+                    'timeout_at': parse_timestamp(job.get('finished_at')) if hard_timeout else 0,
+                    'flow_id': flow_id,
                     'model': str(job.get('model') or ''),
-                    'cwd': str(job.get('cwd') or ''),
-                    'caller_host': str(job.get('caller_host') or '').lower(),
-                    'caller_session_id': str(job.get('caller_session_id') or ''),
+                    'cwd': str(job.get('cwd') or flow.get('cwd') or ''),
+                    'caller_host': str(host or '').lower(),
+                    'caller_session_id': str(caller or ''),
                     'started': started,
                 }
         sessions = data.get('sessions')
@@ -1426,15 +1441,27 @@ def _cospan_subtask_title(entry, job):
     return f'{source} · {model}' if model else f'{source} 协同子任务'
 
 
-def reconcile_cospan_statuses(cospan_jobs, history, entries):
+def reconcile_cospan_statuses(cospan_jobs, history, entries, native_state=None):
     if not cospan_jobs:
         return
-    for key, entry in list(entries.items()):
-        job = cospan_jobs.get(key)
-        if not job:
+    for key, job in cospan_jobs.items():
+        entry = entries.get(key) or history.get(key)
+        if not entry:
             continue
         job_status = job.get('status')
-        if job_status in COSPAN_STOPPED_STATUSES and entry.get('status') in ('running', 'completed'):
+        timeout_at = job.get('timeout_at')
+        # A later native turn may reuse the same session. Never apply a past timeout to it.
+        if job_status == 'hard_timeout' or timeout_at:
+            if timeout_at and parse_timestamp(entry.get('updated')) > timeout_at:
+                continue
+            entries.pop(key, None)
+            if native_state and key in native_state:
+                native_state[key] = dict(native_state[key], status='stopped', unread=False, waiting_kind='')
+            if key in history:
+                history[key]['status'] = 'stopped'
+                history[key]['waiting_kind'] = ''
+                history[key]['title'] = _cospan_subtask_title(history[key], job) + ' · 已超时'
+        elif job_status in COSPAN_STOPPED_STATUSES and entry.get('status') in ('running', 'completed'):
             entry['status'] = 'stopped'
             entries.pop(key, None)
             if key in history:
@@ -1520,7 +1547,7 @@ def _find_cospan_parent(key, entry, pool, cospan_jobs, job_owners, updated_fn):
             return _resolve_caller_in_pool(
                 caller, job.get('caller_host'), key, pool, cospan_jobs, updated_fn
             )
-        owner = job_owners.get(job['id'])
+        owner = job_owners.get(job.get('flow_id') or job['id'])
         if owner:
             if (
                 owner != key
@@ -1529,10 +1556,11 @@ def _find_cospan_parent(key, entry, pool, cospan_jobs, job_owners, updated_fn):
             ):
                 return owner
             return None
-        if job.get('from_sessions_only') or job.get('from_cache_only'):
+        if (job.get('flow_id') or host_provider == 'codex'
+                or job.get('from_sessions_only') or job.get('from_cache_only')):
             return None
     # Fallback for brand-new cospan tasks before job_id/conversation_id links appear:
-    # match non-cospan parent in the same project (preferring explicit caller_host and collab threads).
+    # accept only a unique non-cospan parent in the same project and host.
     project = entry.get('project') or (Path(job['cwd']).name if job and job.get('cwd') else '')
     if not project:
         return None
@@ -1543,19 +1571,7 @@ def _find_cospan_parent(key, entry, pool, cospan_jobs, job_owners, updated_fn):
         and not _is_cospan_entry(pid, pentry, cospan_jobs)
         and (not host_provider or pentry.get('provider') == host_provider)
     ]
-    if not candidates:
-        return None
-    def rank(item):
-        _, pentry = item
-        title = str(pentry.get('title') or '').lower()
-        is_collab = 1 if (
-            '$prod-rd' in title
-            or 'gemini-multi-agent-rd' in title
-            or 'cospan' in title
-        ) else 0
-        return (is_collab, updated_fn(pentry))
-    candidates.sort(key=rank, reverse=True)
-    return candidates[0][0]
+    return candidates[0][0] if len(candidates) == 1 else None
 
 
 def _resolve_cospan_parents(pool, cospan_jobs, job_owners, updated_fn):
@@ -1756,10 +1772,11 @@ class UnifiedMonitor:
         if ag_ann_changed:
             any_changed = True
 
+        links_changed = False
         cospan_sig = _cospan_sig(self.home)
         if cospan_sig != self._cospan_sig or (self._cospan_links and not self._cospan_jobs_cache):
             live_jobs = load_cospan_jobs(self.home)
-            links_changed = False
+            updated_links = self._cospan_links.copy()
             effective_live = {}
             for task_id, job in live_jobs.items():
                 if job.get('from_sessions_only'):
@@ -1773,28 +1790,29 @@ class UnifiedMonitor:
                     'cwd': job['cwd'],
                     'caller_host': job['caller_host'],
                     'caller_session_id': job['caller_session_id'],
+                    'flow_id': job['flow_id'],
+                    'timeout_at': job['timeout_at'],
                     'started': job['started'],
                 }
                 prev = self._cospan_links.get(task_id)
                 if prev and prev.get('id') == record['id']:
-                    for field in ('caller_session_id', 'caller_host', 'model', 'cwd'):
+                    for field in ('caller_session_id', 'caller_host', 'model', 'cwd', 'flow_id'):
                         if not record[field] and prev.get(field):
                             record[field] = prev[field]
                 effective_live[task_id] = dict(record, status=job.get('status', ''))
-                if prev is None or (prev.get('started', 0) <= record['started'] and prev != record):
-                    self._cospan_links[task_id] = record
-                    links_changed = True
-            if links_changed:
-                try:
-                    self._cospan_links = _save_cospan_links(self.data / 'cospan-links.json', self._cospan_links)
-                except OSError:
-                    pass
+                if prev is None or prev.get('started', 0) <= record['started']:
+                    updated_links[task_id] = record
+            updated_links = _trim_cospan_links(updated_links)
+            links_changed = updated_links != self._cospan_links
+            self._cospan_links = updated_links
             merged_jobs = {}
             for task_id, cached in self._cospan_links.items():
                 merged_jobs[task_id] = dict(cached, status='', from_cache_only=True)
             for task_id, job in effective_live.items():
                 if job.get('from_sessions_only') and task_id in merged_jobs:
-                    continue
+                    cached = merged_jobs[task_id]
+                    if cached['id'] == job['id'] or cached['started'] >= job['started']:
+                        continue
                 merged_jobs[task_id] = job
             self._cospan_jobs_cache = merged_jobs
             self._cospan_sig = cospan_sig
@@ -1886,12 +1904,12 @@ class UnifiedMonitor:
             self._error_codes.pop('antigravity', None)
             if (self.home / '.gemini/antigravity/conversation_summaries.db').is_file():
                 self._last_success['antigravity'] = now
+        reconcile_cospan_statuses(cospan_jobs, history, entries, next_native)
         if next_native != self.native:
             atomic_json(self.data / 'native-state.json', json_finite(next_native))
             self.native = next_native
         if any(e.get('provider') == 'antigravity' for e in entries.values()) or any(e.get('provider') == 'antigravity' for e in history.values()):
             hooks_seen.add('antigravity')
-        reconcile_cospan_statuses(cospan_jobs, history, entries)
         if disabled_providers:
             entries = {k: v for k, v in entries.items() if v.get('provider') not in disabled_providers}
             history = {k: v for k, v in history.items() if v.get('provider') not in disabled_providers}
@@ -1913,14 +1931,28 @@ class UnifiedMonitor:
             return parse_timestamp(entry.get('updated', 0))
 
         # Resolve cospan job -> parent Codex thread ownership when any cospan jobs exist.
-        target_job_ids = {
-            cospan_jobs[k]['id']
-            for k in (set(entries) | set(history))
-            if k in cospan_jobs
-        }
+        missing_callers = {key: job for key, job in cospan_jobs.items()
+                           if (key in entries or key in history) and not job.get('caller_session_id')
+                           and _caller_host_provider(job.get('caller_host')) in ('', 'codex')}
+        targets = {job.get('flow_id') or job['id']: job for job in missing_callers.values()}
         job_owners = {}
-        if target_job_ids and self.codex and hasattr(self.codex, 'cospan_job_owners'):
-            job_owners = self.codex.cospan_job_owners(target_job_ids, active_ids=set(entries), history_ids=set(history))
+        if targets and self.codex and hasattr(self.codex, 'cospan_job_owners'):
+            job_owners = self.codex.cospan_job_owners(targets, active_ids=set(entries), history_ids=set(history))
+            # Cache only verified dispatch receipts, never a project-based guess.
+            for key, job in missing_callers.items():
+                owner = job_owners.get(job.get('flow_id') or job['id'])
+                cached = self._cospan_links.get(key)
+                if not owner or owner == key:
+                    continue
+                job.update(caller_session_id=owner, caller_host=job['caller_host'] or 'codex')
+                if cached and cached['id'] == job['id']:
+                    cached.update(caller_session_id=owner, caller_host=job['caller_host'])
+                    links_changed = True
+        if links_changed:
+            try:
+                self._cospan_links = _save_cospan_links(self.data / 'cospan-links.json', self._cospan_links)
+            except OSError:
+                pass
 
         # Group active cospan child tasks under their parent task.
         active_parents = _resolve_cospan_parents(entries, cospan_jobs, job_owners, updated)
