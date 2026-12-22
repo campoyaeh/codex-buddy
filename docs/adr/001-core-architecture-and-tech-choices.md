@@ -38,6 +38,8 @@ Codex SQLite / JSONL → Monitor ──┘         ↑                         �
 | [Celebration.m](../../Sources/Celebration.m)、[Mascot.m](../../Sources/Mascot.m)、[PanelTheme.m](../../Sources/PanelTheme.m)、[InputMirrorTheme.m](../../Sources/InputMirrorTheme.m) | 庆祝与设置、角色、全局外观和镜像材质绘制。庆祝模块通过主面板提供的回调读取镜像窗口的可见区域。产品约束见 [003](003-product-framework-and-mascot-system.md)。 |
 | [Updater.m](../../Sources/Updater.m)、[update_apply.py](../../Sources/update_apply.py) | 发布查询、候选验证和应用替换事务，独立于任务采集。 |
 
+[StackChanAlerts](../../Sources/stackchan_alerts.py) 在统一快照成功发布后，将可提醒的状态变化原子写入同目录的独立文件。配套 stack 进程按原有计时器读取，独占已绑定机器人的 USB 连接，按设备持久去重并校验固件版本、ELF 和语音指纹。工头喵不打开串口，不等待回执；文件写入失败不影响任务快照或其他来源。两者使用[本地状态契约](002-local-state-contract.md#stackchan-提醒)。
+
 采集进程退出时，监督器以非阻塞读取收取最多 64 KiB 管道余量，在最近 4 KiB 字节中匹配固定错误名。退出诊断从临时文件创建到替换均使用 0600 权限。
 
 来源失败仅影响该来源；全局采集异常用最后有效投影恢复。采集器无变化时仅更新快照 mtime，界面区分空闲与失联。千问进程探针限频 3 秒，hook 最近到期时间能主动打断缓存；具体字段与锁见 [002](002-local-state-contract.md)。

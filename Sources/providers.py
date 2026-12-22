@@ -18,6 +18,7 @@ import time
 from urllib.parse import quote, unquote, urlencode, urlparse
 
 
+from stackchan_alerts import StackChanAlerts
 from state_common import (PRODUCTS, TASK_FIELDS, json_finite, read_json, atomic_json, parse_timestamp,
                           dismissal_key, build_snapshot_payload)
 
@@ -1628,6 +1629,8 @@ class UnifiedMonitor:
         self._integrations_cache = {}
         self._settings_sig = None
         self._disabled_providers = set()
+        self._alerts = StackChanAlerts(self.data)
+        self._alerts_muted = False
         self._ag_db_sig = None
         self._ag_ann_sigs = {}
         self._ag_ann_cache = {}
@@ -1669,7 +1672,8 @@ class UnifiedMonitor:
 
         settings_sig = _file_sig(self.data / 'settings.json')
         if settings_sig != self._settings_sig:
-            settings_data = read_json(self.data / 'settings.json', {})
+            settings_data = read_json(self.data / 'settings.json', {'doNotDisturb': bool(settings_sig)})
+            self._alerts_muted = bool(settings_data.get('doNotDisturb'))
             raw_disabled = settings_data.get('disabledProviders', []) if isinstance(settings_data, dict) else []
             self._disabled_providers = {p for p in raw_disabled if isinstance(p, str)} if isinstance(raw_disabled, list) else set()
             self._settings_sig = settings_sig
@@ -1822,6 +1826,7 @@ class UnifiedMonitor:
         # Fast path: nothing changed since last tick, just touch heartbeat!
         snapshot_path = self.data / 'snapshot.json'
         if not any_changed and self.last_snapshot is not None:
+            self._alerts.idle(now)
             try:
                 os.utime(snapshot_path, None)
             except FileNotFoundError:
@@ -2041,15 +2046,19 @@ class UnifiedMonitor:
         if encoded == self.last_output:
             try:
                 os.utime(snapshot_path, None)
-                return
             except FileNotFoundError:
-                pass
-        atomic_json(self.data / 'session.json', json_finite(entries))
-        atomic_json(snapshot_path, snapshot)
-        self.last_snapshot = snapshot
-        self.last_output = encoded
+                self.last_output = None
+        if encoded != self.last_output:
+            atomic_json(self.data / 'session.json', json_finite(entries))
+            atomic_json(snapshot_path, snapshot)
+            self.last_snapshot = snapshot
+            self.last_output = encoded
+        # A mute change alone can revoke queued alerts without changing the panel.
+        stopped = {key for key, job in cospan_jobs.items() if job.get('status') in COSPAN_STOPPED_STATUSES}
+        self._alerts.update(now, tasks, entries, disabled_providers | set(errors), self._alerts_muted, stopped)
 
     def publish_error(self, error):
+        self._alerts.reset()
         self.last_output = None
         previous = self.last_snapshot or build_snapshot_payload([], [], [])
         try:

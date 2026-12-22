@@ -107,6 +107,7 @@ def apply_record(task, record):
         texts = (q.get('question', q.get('title')) for q in args['questions'] if isinstance(q, dict))
         question = '\n'.join(text for text in texts if isinstance(text, str))
         task.setdefault('pending', {})[call] = {'async': name.endswith('_async'), 'question': question}
+        task['activity'] = record.get('timestamp', '')
         task['status'] = 'waiting'
         task['detail'] = question or '需要你的输入，请打开聊天处理'
     if kind == 'function_call_output':
