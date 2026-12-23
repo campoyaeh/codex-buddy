@@ -60,7 +60,7 @@ def cospan_receipt(line, thread):
     return None
 
 
-def apply_record(task, record):
+def apply_record(task, record, *, delegated=False):
     if not isinstance(record, dict) or not isinstance(record.get('payload'), dict):
         return
     payload = record['payload']
@@ -72,6 +72,10 @@ def apply_record(task, record):
         if kind == 'task_started':
             if task.get('turn') != turn:
                 task.update(turn=turn, status='running', detail='正在处理任务', pending={}, activity=record.get('timestamp', ''))
+                attribution = payload.get('turn_attribution')
+                task.pop('_delegated_exec', None)
+                if delegated and isinstance(attribution, dict) and attribution.get('turn_trigger') == 'exec':
+                    task['_delegated_exec'] = True
         elif kind in TERMINAL:
             if turn and task.get('turn') and turn != task['turn']:
                 return
@@ -97,6 +101,10 @@ def apply_record(task, record):
     name = name.rsplit('.', 1)[-1] if isinstance(name, str) else ''
     call = payload.get('call_id') if isinstance(payload.get('call_id'), str) else ''
     if kind == 'function_call' and name in {'request_user_input', 'request_user_input_async'}:
+        # A Cospan exec worker has no interactive composer for async cards.
+        # Its caller owns the conversation. Synchronous requests still block.
+        if task.get('_delegated_exec') and name == 'request_user_input_async':
+            return
         arguments = payload.get('arguments', '{}')
         try:
             args = json.loads(arguments) if isinstance(arguments, str) else arguments
@@ -280,7 +288,7 @@ class Monitor:
             remaining -= matched
         return owners
 
-    def tick(self, publish=True):
+    def tick(self, publish=True, *, delegated_threads=()):
         dismissed_sig = self._file_sig(self.data / 'dismissed.json')
         dismissed_changed = dismissed_sig != self._dismissed_sig
         if dismissed_changed:
@@ -356,6 +364,11 @@ class Monitor:
                 continue
             signature = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
             previous = self.cache.get(thread)
+            delegated = thread in delegated_threads
+            if previous and previous['delegated'] != delegated:
+                # Job metadata may arrive after the journal. Replay this turn
+                # before applying read receipts, even if the file is unchanged.
+                previous = None
             if previous and previous['signature'] == signature:
                 if db_changed and thread in self.states:
                     self.states[thread].update(title=' '.join(title.split()), project=Path(cwd).name)
@@ -386,9 +399,9 @@ class Monitor:
             except OSError:
                 continue
             for record in records:
-                apply_record(task, record)
+                apply_record(task, record, delegated=delegated)
             task.update(title=' '.join(title.split()), project=Path(cwd).name)
-            self.cache[thread] = {'signature': signature, 'inode': stat.st_ino, 'offset': offset}
+            self.cache[thread] = {'signature': signature, 'inode': stat.st_ino, 'offset': offset, 'delegated': delegated}
             self.states[thread] = task
         self.changed = db_changed or journals_changed or dismissed_changed
         if not self.changed and not publish:
@@ -416,6 +429,9 @@ class Monitor:
                     continue
             elif status not in {'running', 'waiting'}:
                 continue
+            if '_delegated_exec' in task:
+                task = task.copy()
+                del task['_delegated_exec']
             self.entries[thread] = task
         priority = {'waiting': 0, 'completed': 1, 'running': 2}
         ordered = sorted(self.entries.values(), key=lambda t: (priority.get(t['status'], 4), t['title']))

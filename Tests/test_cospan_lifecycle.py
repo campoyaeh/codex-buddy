@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'Sources'))
 import providers as p
+import task_bridge
 import task_monitor as tm
 
 
@@ -67,6 +68,86 @@ class CospanLifecycleTests(unittest.TestCase):
         snap = p.read_json(self.data / 'snapshot.json')
         self.assertFalse(snap['error'])
         return ({v['id']: v for v in snap['tasks']}, {v['id']: v for v in snap['history']})
+
+    def test_delegated_exec_questions_are_not_interactive(self):
+        now = p.time.time()
+        path = self.thread('worker', running=True)
+        path.write_text('')
+        job = dict(id='codex-job', target='codex', conversation_id='worker',
+                   caller_host=None, caller_session_id='owner', started_at=now, status='running')
+        p.atomic_json(self.state, {'jobs': [job]})
+        task_bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'owner'}, self.data)
+        monitor = p.UnifiedMonitor(self.data, tm.Monitor(self.data, self.db), self.home)
+
+        def append(kind, **values):
+            event = 'event_msg' if kind.startswith(('task_', 'turn_')) else 'response_item'
+            with path.open('a') as f:
+                f.write(json.dumps(dict(type=event, timestamp=p.time.time(),
+                                        payload=dict(type=kind, **values))) + '\n')
+
+        def ask(call, name='request_user_input_async'):
+            append('function_call', name=name, call_id=call,
+                   arguments=json.dumps({'questions': [{'title': '请操作设备', 'options': ['现在', '稍后']}]}))
+
+        def check(status, alerts=()):
+            active, history = self.collect(monitor)
+            parent = 'antigravity:owner'
+            self.assertEqual(history[parent]['subtasks'][0]['status'], status)
+            children = active[parent].get('subtasks', [])
+            self.assertEqual([s['status'] for s in children], [] if status in ('completed', 'stopped') else [status])
+            self.assertEqual([e['kind'] for e in p.read_json(self.data / 'stackchan-alerts.json')['events']], list(alerts))
+
+        append('task_started', turn_id='one', turn_attribution={'turn_trigger': 'exec'})
+        check('running')
+        ask('a')
+        check('running')
+        append('function_call_output', call_id='a', output='{"accepted":true}')
+        append('function_call', name='wait', call_id='background')
+        check('running')
+        # A prior waiting dismissal must not hide running work, even after pruning and restart.
+        p.atomic_json(self.data / 'dismissed.json', {'worker': 'one'})
+        p.atomic_json(self.state, {'jobs': []})
+        monitor = p.UnifiedMonitor(self.data, tm.Monitor(self.data, self.db), self.home)
+        check('running')
+        append('task_complete', turn_id='one')
+        check('completed')
+        append('task_started', turn_id='two', turn_attribution={'turn_trigger': 'exec'})
+        ask('b', 'request_user_input')
+        ask('c')
+        check('waiting', ['waiting'])
+        self.assertEqual(set(monitor.entries['worker']['pending']), {'b'})
+        append('function_call_output', call_id='b')
+        check('running')
+        append('turn_aborted', turn_id='two')
+        check('stopped')
+        # Opening a real composer in the same thread restores normal async questions.
+        append('task_started', turn_id='three', turn_attribution={'turn_trigger': 'composer'})
+        ask('d')
+        check('waiting', ['waiting'])
+
+    def test_late_cospan_link_rechecks_only_confirmed_exec_turn(self):
+        path = self.thread('worker', running=True)
+        start = dict(type='event_msg', payload=dict(type='task_started', turn_id='one',
+                                                    turn_attribution={'turn_trigger': 'exec'}))
+        ask = dict(type='response_item', timestamp=p.time.time(), payload=dict(
+            type='function_call', name='functions.request_user_input_async', call_id='a',
+            arguments={'questions': [{'title': '确认选择'}]}))
+        path.write_text(''.join(json.dumps(r) + '\n' for r in (start, ask)))
+        monitor = p.UnifiedMonitor(self.data, tm.Monitor(self.data, self.db), self.home)
+        self.assertEqual(self.collect(monitor)[0]['worker']['status'], 'waiting')
+        job = dict(id='job', target='codex', conversation_id='worker', status='running')
+        p.atomic_json(self.state, {'jobs': [job]})
+        self.assertEqual(self.collect(monitor)[0]['worker']['status'], 'running')
+        with path.open('a') as f:
+            f.write(json.dumps(dict(type='event_msg', payload=dict(type='task_started', turn_id='two'))) + '\n')
+            f.write(json.dumps(ask) + '\n')
+        self.assertEqual(self.collect(monitor)[0]['worker']['status'], 'waiting')
+        p.atomic_json(self.state, {'jobs': [dict(job, status='failed')]})
+        with path.open('a') as f:
+            f.write(json.dumps(start) + '\n' + json.dumps(ask) + '\n')
+        active, history = self.collect(monitor)
+        self.assertNotIn('worker', active)
+        self.assertEqual(history['worker']['status'], 'stopped')
 
     def test_timeout_is_stopped_under_original_flow_even_after_pruning(self):
         self.thread('original', receipt('original'))

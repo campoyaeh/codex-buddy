@@ -1680,22 +1680,6 @@ class UnifiedMonitor:
             any_changed = True
         disabled_providers = self._disabled_providers
 
-        # Check codex
-        codex_tasks = []
-        codex_error = None
-        if self.codex and self.codex.database.exists():
-            try:
-                codex_tasks = self.codex.tick(publish=False)
-                if getattr(self.codex, 'changed', True):
-                    self._last_success['codex'] = now
-                    any_changed = True
-            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
-                codex_error = type(error).__name__
-                self._error_codes["codex"] = "db_error" if isinstance(error, sqlite3.Error) else "read_error"
-                any_changed = True
-        elif self.source_errors.get('codex'):
-            any_changed = True
-
         expiry_due = self._next_expiry_at is not None and now >= self._next_expiry_at
         any_changed = any_changed or expiry_due
         process_due = now - self._qianwen_proc_checked_at >= 3.0
@@ -1822,6 +1806,23 @@ class UnifiedMonitor:
             self._cospan_sig = cospan_sig
             any_changed = True
         cospan_jobs = self._cospan_jobs_cache
+
+        # Check codex
+        codex_tasks = []
+        codex_error = None
+        if self.codex and self.codex.database.exists():
+            try:
+                delegated = {key for key, job in cospan_jobs.items() if job['provider'] == 'codex'}
+                codex_tasks = self.codex.tick(publish=False, delegated_threads=delegated)
+                if getattr(self.codex, 'changed', True):
+                    self._last_success['codex'] = now
+                    any_changed = True
+            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
+                codex_error = type(error).__name__
+                self._error_codes["codex"] = "db_error" if isinstance(error, sqlite3.Error) else "read_error"
+                any_changed = True
+        elif self.source_errors.get('codex'):
+            any_changed = True
 
         # Fast path: nothing changed since last tick, just touch heartbeat!
         snapshot_path = self.data / 'snapshot.json'
