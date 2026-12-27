@@ -1705,6 +1705,193 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn('antigravity:ag-retry', mon.entries)
         self.assertEqual(mon.entries['antigravity:ag-retry']['status'], 'completed')
 
+    def test_antigravity_deleted_conversation_does_not_resurrect_from_hook(self):
+        now = p.time.time()
+        clock_now = [now]
+
+        # 4. Pure hook environment without conversation_summaries.db keeps hook tasks intact
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'ag-pure-hook', 'lastUserInput': '纯Hook', 'fullyIdle': True}, self.data, now=now - 300)
+        pure_mon = p.UnifiedMonitor(self.data, codex=None, home=self.home, clock=lambda: clock_now[0])
+        pure_mon.tick()
+        self.assertIn('antigravity:ag-pure-hook', pure_mon.entries)
+
+        # Setup DB and annotations
+        database = self.home / '.gemini/antigravity/conversation_summaries.db'
+        database.parent.mkdir(parents=True, exist_ok=True)
+        ann_dir = self.home / '.gemini/antigravity/annotations'
+        ann_dir.mkdir(parents=True, exist_ok=True)
+        old_iso = datetime.fromtimestamp(now - 600, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id TEXT, title TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER, "
+                "last_modified_time TEXT, last_user_input_time TEXT, workspace_uris TEXT, source TEXT, "
+                "parent_conversation_id TEXT, nesting_depth INTEGER)"
+            )
+            con.executemany(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    ('ag-del-done', '已删已完成', 'CASCADE_RUN_STATUS_IDLE', 0, 0, old_iso, old_iso, '[]', '', '', 0),
+                    ('ag-del-wait', '已删待输入', 'CASCADE_RUN_STATUS_WAITING_FOR_USER', 1, 0, old_iso, old_iso, '[]', '', '', 0),
+                ],
+            )
+        (ann_dir / 'ag-del-done.pbtxt').write_text(
+            f'title:"已删已完成" last_user_view_time:{{seconds:{int(now - 100)} nanos:0}}',
+            encoding='utf-8',
+        )
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'ag-del-done', 'lastUserInput': '旧已完成', 'fullyIdle': True}, self.data, now=now - 600)
+        bridge.receive('antigravity', 'PreToolUse', {
+            'conversationId': 'ag-del-wait', 'toolCall': {'id': 'q-del', 'name': 'ask_question', 'args': {}},
+        }, self.data, now=now - 600)
+
+        mon = p.UnifiedMonitor(self.data, codex=None, home=self.home, clock=lambda: clock_now[0])
+        mon.tick()
+        self.assertNotIn('antigravity:ag-del-done', mon.entries)
+        self.assertIn('antigravity:ag-del-wait', mon.entries)
+
+        # 1 & 3. User deletes the project in Antigravity (DB rows + pbtxt removed)
+        with sqlite3.connect(database) as con:
+            con.execute("DELETE FROM conversation_summaries WHERE conversation_id IN ('ag-del-done', 'ag-del-wait')")
+        (ann_dir / 'ag-del-done.pbtxt').unlink()
+        mon.tick()
+        self.assertNotIn('antigravity:ag-del-done', mon.entries)
+        self.assertNotIn('antigravity:ag-del-wait', mon.entries)
+        self.assertIn('antigravity:ag-del-done', [h['id'] for h in mon.history])
+        self.assertFalse(mon.native.get('antigravity:ag-del-done', {}).get('unread'))
+
+        # Subsequent cold start with db_error must NOT resurrect deleted tasks via hooks or native_state
+        (database.with_name(database.name + '-wal')).write_bytes(b'wal')
+        cold = p.UnifiedMonitor(self.data, codex=None, home=self.home, clock=lambda: clock_now[0])
+        with patch.object(p, 'database', side_effect=sqlite3.OperationalError('locked')):
+            cold.tick()
+        self.assertNotIn('antigravity:ag-del-done', cold.entries)
+        self.assertNotIn('antigravity:ag-del-wait', cold.entries)
+        (database.with_name(database.name + '-wal')).unlink()
+
+        # 3b. Existing DB row encountering db_error still preserves task (native as stale=True, hook kept)
+        cur_iso = datetime.fromtimestamp(now - 10, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.executemany(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    ('ag-alive-native', '原生保活', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, cur_iso, cur_iso, '[]', '', '', 0),
+                    ('ag-alive-err', '正常保活', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, cur_iso, cur_iso, '[]', '', '', 0),
+                ],
+            )
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'ag-alive-err', 'lastUserInput': '运行中'}, self.data, now=now - 10)
+        mon.tick()
+        self.assertIn('antigravity:ag-alive-native', mon.entries)
+        self.assertIn('antigravity:ag-alive-err', mon.entries)
+        (database.with_name(database.name + '-wal')).write_bytes(b'wal')
+        with patch.object(p, 'database', side_effect=sqlite3.OperationalError('locked')):
+            mon.tick()
+        self.assertIn('antigravity:ag-alive-native', mon.entries)
+        self.assertTrue(mon.entries['antigravity:ag-alive-native'].get('stale'))
+        self.assertIn('antigravity:ag-alive-err', mon.entries)
+        (database.with_name(database.name + '-wal')).unlink()
+
+        # 2. Brand-new hook (< 5s) survives grace period with pending_transcript_retry, then prunes after >= 5s
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'ag-brand-new', 'lastUserInput': '刚发起'}, self.data, now=now)
+        mon.tick()
+        self.assertIn('antigravity:ag-brand-new', mon.entries)
+        self.assertTrue(mon.entries['antigravity:ag-brand-new'].get('pending_transcript_retry'))
+        clock_now[0] = now + 6
+        mon.tick()
+        self.assertNotIn('antigravity:ag-brand-new', mon.entries)
+
+        # 5. Recently read (< 5s) deleted immediately must NOT resurrect during grace period
+        clock_now[0] = now + 10
+        cur_iso2 = datetime.fromtimestamp(now + 9, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                ('ag-recent-read', '刚读即删', 'CASCADE_RUN_STATUS_IDLE', 0, 0, cur_iso2, cur_iso2, '[]', '', '', 0),
+            )
+        (ann_dir / 'ag-recent-read.pbtxt').write_text(
+            f'title:"刚读即删" last_user_view_time:{{seconds:{int(now + 10)} nanos:0}}',
+            encoding='utf-8',
+        )
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'ag-recent-read', 'lastUserInput': '刚读', 'fullyIdle': True}, self.data, now=now + 9)
+        mon.tick()
+        self.assertNotIn('antigravity:ag-recent-read', mon.entries)
+        with sqlite3.connect(database) as con:
+            con.execute("DELETE FROM conversation_summaries WHERE conversation_id='ag-recent-read'")
+        (ann_dir / 'ag-recent-read.pbtxt').unlink()
+        clock_now[0] = now + 11
+        mon.tick()
+        self.assertNotIn('antigravity:ag-recent-read', mon.entries)
+
+        # 6. Confirmed deleted (tombstoned) session stays suppressed even if DB file temporarily disappears
+        backup_db = database.with_name('conversation_summaries.db.bak')
+        database.rename(backup_db)
+        clock_now[0] = now + 12
+        mon.tick()
+        self.assertNotIn('antigravity:ag-del-wait', mon.entries)
+        cold_no_db = p.UnifiedMonitor(self.data, codex=None, home=self.home, clock=lambda: clock_now[0])
+        cold_no_db.tick()
+        self.assertNotIn('antigravity:ag-del-wait', cold_no_db.entries)
+        backup_db.rename(database)
+
+        # 7. Distinct new turn 300ms after a read turn is NOT suppressed during db_error lock
+        t_base = int(now) + 20
+        t_first_iso = datetime.fromtimestamp(t_base, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                ('ag-two-turns', '两轮锁库', 'CASCADE_RUN_STATUS_IDLE', 0, 0, t_first_iso, t_first_iso, '[]', '', '', 0),
+            )
+        (ann_dir / 'ag-two-turns.pbtxt').write_text(
+            f'title:"两轮锁库" last_user_view_time:{{seconds:{t_base} nanos:100000000}}',
+            encoding='utf-8',
+        )
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'ag-two-turns', 'turnId': 'turn-1', 'lastUserInput': '第一轮', 'fullyIdle': True}, self.data, now=t_base)
+        clock_now[0] = t_base + 0.2
+        mon.tick()
+        self.assertNotIn('antigravity:ag-two-turns', mon.entries)
+        bridge.receive('antigravity', 'PreInvocation', {'conversationId': 'ag-two-turns', 'turnId': 'turn-2', 'lastUserInput': '第二轮'}, self.data, now=t_base + 0.25)
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'ag-two-turns', 'turnId': 'turn-2', 'lastUserInput': '第二轮', 'fullyIdle': True}, self.data, now=t_base + 0.3)
+        clock_now[0] = t_base + 1.0
+        (database.with_name(database.name + '-wal')).write_bytes(b'wal')
+        with patch.object(p, 'database', side_effect=sqlite3.OperationalError('locked')):
+            mon.tick()
+        self.assertIn('antigravity:ag-two-turns', mon.entries)
+        self.assertEqual(mon.entries['antigravity:ag-two-turns']['turn'], 'turn-2')
+        (database.with_name(database.name + '-wal')).unlink()
+
+        # 8. Native-discovered running session handed off to Stop hook + read receipt, then deleted < 5s
+        t_handoff = int(now) + 30
+        t_handoff_iso = datetime.fromtimestamp(t_handoff - 3, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                ('ag-handoff', '原生转Hook', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, t_handoff_iso, t_handoff_iso, '[]', '', '', 0),
+            )
+        clock_now[0] = t_handoff - 2
+        mon.tick()
+        self.assertEqual(mon.entries['antigravity:ag-handoff']['status'], 'running')
+        with sqlite3.connect(database) as con:
+            con.execute(
+                "UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0, last_modified_time=? WHERE conversation_id='ag-handoff'",
+                (datetime.fromtimestamp(t_handoff - 1, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S+00:00'),),
+            )
+        bridge.receive('antigravity', 'Stop', {'conversationId': 'ag-handoff', 'lastUserInput': '原生转Hook', 'fullyIdle': True}, self.data, now=t_handoff - 1)
+        (ann_dir / 'ag-handoff.pbtxt').write_text(
+            f'title:"原生转Hook" last_user_view_time:{{seconds:{t_handoff} nanos:0}}',
+            encoding='utf-8',
+        )
+        clock_now[0] = t_handoff
+        mon.tick()
+        self.assertNotIn('antigravity:ag-handoff', mon.entries)
+        with sqlite3.connect(database) as con:
+            con.execute("DELETE FROM conversation_summaries WHERE conversation_id='ag-handoff'")
+        (ann_dir / 'ag-handoff.pbtxt').unlink()
+        clock_now[0] = t_handoff + 1
+        mon.tick()
+        self.assertNotIn('antigravity:ag-handoff', mon.entries)
+        cold_handoff = p.UnifiedMonitor(self.data, codex=None, home=self.home, clock=lambda: clock_now[0])
+        cold_handoff.tick()
+        self.assertNotIn('antigravity:ag-handoff', cold_handoff.entries)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -33,7 +33,7 @@
 - 缺少调用者时，采集器读取 Codex 日志中成功的 `cospan_send` 或 `cospan_flow` 派发回执，分别核对 job ID 或流程 ID。普通对话、诊断输出、查询与等待结果均不能证明归属。每轮最多检查 60 个会话，优先活跃会话和创建至更新时间覆盖委派时刻的同项目会话。缺少工作目录的旧记录按会话时间范围查找回执。已验证的归属按 [002](002-local-state-contract.md) 缓存。
 - 流程任务、明确由 Codex 发起的任务和仅剩 `sessions` 或缓存的旧任务不按项目名猜测父任务。其余缺少归属的任务仅在项目和宿主匹配的非协同候选唯一时归组。找不到活跃父任务时，保留仍在运行或待输入的任务，完成项仅保留历史。
 - `attention` 且 `reason=hard_timeout` 表示委派已超时。采集器清除旧运行和待答状态，历史标为 `stopped` 并显示“已超时”，不触发成功提醒。已有超时结束时间时，晚于该时间更新的原生会话不受旧超时约束。单独的 `attention` 或 `blocked` 保留原生判断。
-- Antigravity 注册 `PreInvocation`、`PreToolUse`（精准匹配 `ask_question`/`notify_user` 等交互提问工具，不拦截常规工具）、`PostToolUse` 与 `Stop`，并通过 `pending` 账本隔离并发工具与维护同轮重复等待代次；`Stop` 错误/取消判定优先于 `fullyIdle=false`，正常 `fullyIdle=false` 保持运行。结合 `conversation_summaries.db` 与 `annotations/*.pbtxt` 补齐真实标题、项目名、原生桌面活跃发现、`WAITING` 校正、漏 `Stop`/后台任务结束转完成（经 `transcript.jsonl` 尾部完整非错误校验）及 `last_user_view_time` 原生已读消除；已归档、被终止及非 cospan CLI 会话不进入活跃列表。正常 CLI 退出保留已有未读完成结果；错误、取消与异常退出不触发成功庆祝。
+- Antigravity 注册 `PreInvocation`、`PreToolUse`（精准匹配 `ask_question`/`notify_user` 等交互提问工具，不拦截常规工具）、`PostToolUse` 与 `Stop`，并通过 `pending` 账本隔离并发工具与维护同轮重复等待代次；`Stop` 错误/取消判定优先于 `fullyIdle=false`，正常 `fullyIdle=false` 保持运行。结合 `conversation_summaries.db` 与 `annotations/*.pbtxt` 补齐真实标题、项目名、原生桌面活跃发现、`WAITING` 校正、漏 `Stop`/后台任务结束转完成（经 `transcript.jsonl` 尾部完整非错误校验）及 `last_user_view_time` 原生已读消除；已归档、被终止、已删除（`conversation_summaries.db` 与 `annotations/*.pbtxt` 均缺失且超过 5 秒缓冲期）及非 cospan CLI 会话不进入活跃列表。正常 CLI 退出保留已有未读完成结果；错误、取消与异常退出不触发成功庆祝。
 - 无原生已读回执的来源首次只建基线，不恢复全部历史完成提醒；之后观察到的未读完成持久保留。成功跳转才将待输入 / 完成标为本工具已读；打开失败或仅复制命令时保留提醒，不改其他客户端原生已读。
 - 单来源失败展示原因，其他来源继续采集；运行 / 等待事件超过 24 小时无新事件时退出活跃列表，不推断为完成。来源禁用只过滤展示。
 - Claude 按 `tool_use_id` 隔离并发提问与回答，权限事件以工具名 / 输入匹配；子 Agent 的 `agent_id` 独立，其他工具结束不解除未答问题。API 错误与明确中断不庆祝，普通工具失败允许主任务继续，新用户输入建立新轮次。

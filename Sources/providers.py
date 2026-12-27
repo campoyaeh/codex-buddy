@@ -367,6 +367,24 @@ def _antigravity_turn_for_waiting(base_turn, waiting_seq):
     return f'{base_turn}:w{waiting_seq}' if waiting_seq > 1 else base_turn
 
 
+def _persisted_suppresses_antigravity_hook(persisted, entry):
+    if not isinstance(persisted, dict):
+        return False
+    persisted_turn = str(persisted.get('base_turn') or persisted.get('turn') or '')
+    entry_turn = str(entry.get('base_turn') or entry.get('turn') or '')
+    if persisted_turn and entry_turn and persisted_turn != entry_turn:
+        return False
+    persisted_updated = parse_timestamp(persisted.get('updated'))
+    entry_updated = parse_timestamp(entry.get('updated'))
+    if persisted_updated < entry_updated:
+        return False
+    if persisted.get('status') == 'stopped':
+        return True
+    if entry.get('status') == 'completed' and persisted.get('status') == 'completed' and not persisted.get('unread'):
+        return True
+    return False
+
+
 def reconcile_antigravity_tasks(home, history, entries=None, annotations=None,
                                 native_state=None, previous_entries=None,
                                 cospan_jobs=None, now=None):
@@ -524,6 +542,11 @@ def reconcile_antigravity_tasks(home, history, entries=None, annotations=None,
                     done_ts = parse_timestamp(entry.get('updated'))
                     if view_ts > 0 and done_ts > 0 and view_ts >= done_ts:
                         entries.pop(key, None)
+                        continue
+                persisted = native_state.get(key) if isinstance(native_state, dict) and isinstance(native_state.get(key), dict) else None
+                if _persisted_suppresses_antigravity_hook(persisted, entry):
+                    entries.pop(key, None)
+                    continue
 
             if previous_entries:
                 for key, prev in previous_entries.items():
@@ -575,6 +598,11 @@ def reconcile_antigravity_tasks(home, history, entries=None, annotations=None,
                 if not row:
                     # Session no longer in DB: keep history only if still valid, drop unread active.
                     history.setdefault(key, dict(prev))
+                    if prev.get('unread') or prev.get('pending_transcript_retry') or prev.get('status') in ('running', 'waiting'):
+                        updated_prev = dict(prev, unread=False, pending_transcript_retry=False)
+                        if prev.get('status') in ('running', 'waiting'):
+                            updated_prev['status'] = 'stopped'
+                        native_state[key] = updated_prev
                     continue
                 mod_ts = parse_timestamp(row['modified'])
                 input_ts = parse_timestamp(row['last_user_input_time'])
@@ -799,6 +827,28 @@ def reconcile_antigravity_tasks(home, history, entries=None, annotations=None,
             pending_second_turn_unknown = False
             raw_hook_seq = _safe_nonneg_int(entry.get('waiting_seq'))
 
+            is_cospan_live = key in cospan_jobs and entry.get('status') in ('running', 'waiting')
+            already_suppressed = _persisted_suppresses_antigravity_hook(persisted, entry)
+            if has_status_cols and not row and not ann and not is_cospan_live:
+                if already_suppressed or not effective_ts or now - effective_ts >= 5:
+                    entries.pop(key, None)
+                    if isinstance(native_state, dict):
+                        native_state[key] = dict(
+                            entry,
+                            status='stopped',
+                            waiting_kind='',
+                            unread=False,
+                            pending_transcript_retry=False,
+                            updated=max(effective_ts, parse_timestamp(entry.get('updated'))),
+                        )
+                    continue
+                entry['pending_transcript_retry'] = True
+            else:
+                if not row and not ann and not is_cospan_live and already_suppressed:
+                    entries.pop(key, None)
+                    continue
+                entry.pop('pending_transcript_retry', None)
+
             # Merge hook waiting phase monotonically even before DB transitions to WAITING.
             if entry.get('status') == 'waiting' and same_base and persisted:
                 persisted_seq = _safe_nonneg_int(persisted.get('waiting_seq'))
@@ -946,8 +996,16 @@ def reconcile_antigravity_tasks(home, history, entries=None, annotations=None,
                 done_ts = event_ts if pending_second_turn_unknown else max(parse_timestamp(entry.get('updated')), mod_ts)
                 if view_ts > 0 and done_ts > 0 and view_ts >= done_ts:
                     entries.pop(key, None)
-                    if isinstance(native_state, dict) and key in native_state:
-                        native_state[key]['unread'] = False
+                    if isinstance(native_state, dict):
+                        prev_native = native_state.get(key) if isinstance(native_state.get(key), dict) else {}
+                        cur_native = dict(entry)
+                        cur_native['unread'] = False
+                        cur_native['pending_transcript_retry'] = False
+                        cur_native['updated'] = max(parse_timestamp(entry.get('updated')), done_ts)
+                        prev_input = parse_timestamp(prev_native.get('last_user_input_ts'))
+                        if input_ts or prev_input:
+                            cur_native['last_user_input_ts'] = max(prev_input, input_ts)
+                        native_state[key] = cur_native
 
     return None
 
