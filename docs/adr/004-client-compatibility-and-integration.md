@@ -1,6 +1,10 @@
 # 004 · 客户端兼容与接入
 
-状态：已实现接入，逐款验证程度不同。更新：2026-12-23；矩阵沿用 2026-11-18 的验证记录，并补充至 2026-11-28 的实际读取结果。协议会随客户端版本变化，新增适配须重新核对。
+状态：已实现接入，逐款验证程度不同。更新：2026-12-30；矩阵沿用 2026-11-18 的验证记录，并补充至 2026-11-28 的实际读取结果。协议会随客户端版本变化，新增适配须重新核对。
+
+## Antigravity 会话定位
+
+普通点击只尝试打开目标会话。缺少辅助功能权限、无法确认目标会话这两类提示在每次启动后各自动出现一次，分别在 6 秒和 3 秒后收起。手动关闭授权提示仍会记住偏好，可从主面板重新申请权限。当前和历史列表中有效的 Antigravity 主任务和子任务均可右键选择「复制会话 ID」，复制目标与跳转一致。复制结果提示 2 秒，复制本身不改变已读状态。
 
 ## 16 类来源
 
@@ -12,7 +16,7 @@
 | Claude Code | `~/.claude/settings.json` 生命周期事件 | Claude 应用 / CLI 恢复命令 | 隔离配置链路与正式 bridge 受控事件通过；3.1623.0 Code 页曾打开，不等于真实新任务验收。 |
 | Cursor | `~/.cursor/hooks.json` | 返回 Cursor | 协议测试；未安装实测，聊天深链未验。 |
 | GitHub Copilot | `~/.copilot/hooks/ai-task-monitor.json` | 编辑器 / CLI 恢复命令 | CLI 协议测试；不采集云端 Agent，IDE 须加载对应事件。 |
-| Antigravity | `~/.gemini/config/hooks.json` 具名配置组、`conversation_summaries.db`、`annotations/*.pbtxt` | AX 按 ID 定位，子任务返回主会话 | 双通道融合标题/项目名与活跃桌面发现；`last_user_view_time` 原生已读回执；无授权或定位失败仅复制 ID 并保留提醒。 |
+| Antigravity | `~/.gemini/config/hooks.json` 具名配置组、`conversation_summaries.db`、`annotations/*.pbtxt` | AX 按 ID 定位，子任务返回主会话 | 双通道融合标题/项目名与活跃桌面发现；`last_user_view_time` 原生已读回执；未授权或未能确认定位时保留提醒及剪贴板内容。 |
 | Gemini CLI / Code Assist | `~/.gemini/settings.json` | CLI 恢复命令 | 协议测试，超时单位为毫秒；不推定普通 Gemini 聊天应用支持同一协议。 |
 | Windsurf / Devin | `~/.codeium/windsurf/hooks.json`、`~/.config/devin/config.json` | 对应应用 | 旧 Cascade / 新 Devin Local 分别配置；未安装实测。 |
 | OpenCode | `~/.config/opencode/plugins/ai-task-monitor`、V1 SQLite | 返回应用 | V2 与 V1 1.18.29+ 插件事件隔离验证；未安装实测。 |

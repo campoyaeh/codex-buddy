@@ -184,14 +184,15 @@ static void CheckWaitingForeman(void) {
     owner.tasks = @[parent,other]; [owner rebuild];
     NSCAssert(roof.parentWindow == panel && ![stage isDescendantOf:panel.contentView], @"independent rooftop");
     NSCAssert(NSMinY(roof.frame) == NSMaxY(panel.frame) && NSMinX(roof.frame)==NSMinX(panel.frame), @"paws above panel top");
-    NSCAssert(NSHeight(panel.frame) == 126 && !panel.canBecomeKeyWindow, @"original two-row height and focus retained");
+    NSCAssert(NSEqualSizes(panel.frame.size, NSMakeSize(264,100)) && NSWidth(roof.frame)==264 &&
+              !panel.canBecomeKeyWindow, @"two compact rows, matching rooftop and no keyboard focus");
     NSButton *count = nil, *change = nil;
     for (NSView *view in panel.contentView.subviews) if ([view isKindOfClass:NSButton.class]) {
         NSButton *button = (id)view;
         if (button.action == @selector(openFirstWaitingTask:)) count = button;
         if (button.action == @selector(nextPair:)) change = button;
     }
-    NSCAssert([count.title containsString:@"2 项待确认"], @"count includes folded child");
+    NSCAssert([count.accessibilityLabel containsString:@"待输入 2"] && [count.title isEqual:@"2 ›"], @"count includes folded child");
     [NSApp sendAction:count.action to:count.target from:count];
     NSCAssert([owner.opened isEqual:@"child"], @"opens first waiting child");
     NSString *old = stage.message;
@@ -240,16 +241,23 @@ static void CheckWaitingForeman(void) {
         [owner rebuild];
         NSCAssert([stage.mascotID isEqual:role], @"settings selection reaches rooftop");
         BOOL human = partner[@"image"] && ![role isEqual:@"avatar_foldcat"];
-        CGFloat expectedHeight = human ? 100 : 62;
+        CGFloat expectedHeight = human ? 74 : 46;
         CALayer *actor = [stage valueForKey:@"spriteLayer"];
         CGFloat bubbleX = [[stage valueForKey:@"bubbleOriginX"] doubleValue];
-        NSCAssert(bubbleX == (human ? 139 : 127), @"speech bubble follows the selected actor");
+        NSCAssert(bubbleX == (human ? 106.5 : 94), @"speech bubble follows the selected actor");
         NSCAssert(NSHeight(roof.frame) == expectedHeight && NSHeight(stage.bounds) == expectedHeight &&
                   NSHeight(actor.frame) == expectedHeight && NSWidth(actor.frame) == expectedHeight * 1.25 &&
                   NSContainsRect(stage.bounds, actor.frame) && NSMaxX(actor.frame) < bubbleX - 6,
                   @"%@ has a proportional full-body frame inside the rooftop and clear of the speech bubble", role);
         NSArray *lines = PartnerWaitingMessages(role);
         NSCAssert(lines.count == 100 && [NSSet setWithArray:lines].count == 100, @"hundred distinct messages per partner");
+        for (NSString *line in lines) {
+            NSSize maxSize = NSMakeSize(NSWidth(stage.bounds)-bubbleX-24,100);
+            CGFloat textHeight = ceil([line boundingRectWithSize:maxSize
+                options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading
+                attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium]}].size.height);
+            NSCAssert(textHeight + 14 <= NSHeight(stage.bounds), @"Compact bubble fits %@ message %@",role,line);
+        }
         NSMutableSet *seen = [NSMutableSet set];
         NSUInteger count = PartnerMotionCatalog()[role].count;
         NSCAssert(count == ([role isEqual:@"foreman"] ? 3 : 2), @"role has its own motions");
@@ -312,7 +320,7 @@ static void CheckWaitingForeman(void) {
     NSCAssert([stage.mascotID isEqual:@"foreman"], @"uploaded portrait uses default full-body actor");
     owner.showingHistory = YES; [owner rebuild]; NSCAssert(!roof.parentWindow, @"history hides actor");
     owner.showingHistory = NO; owner.collapsed = YES; [owner rebuild];
-    NSCAssert(!roof.parentWindow && NSHeight(panel.frame)==40, @"capsule unchanged");
+    NSCAssert(!roof.parentWindow && NSEqualSizes(panel.frame.size,NSMakeSize(168,32)), @"active capsule hides the rooftop");
     owner.collapsed = NO; owner.tasks = @[other]; [owner rebuild];
     NSCAssert([owner.firstWaitingID isEqual:@"other"], @"one main task");
     owner.tasks = @[parent]; [owner rebuild];
@@ -415,7 +423,7 @@ static void CheckWaitingForeman(void) {
         NSCAssert([preview.mascotID isEqual:@"avatar_bear"] && [previewOwner.settings[@"mascotID"] isEqual:@"avatar_sunny"],@"offscreen preview selection remains temporary");
         [preview removeFromSuperview];
     }
-    puts("Foreman rooftop passed: exterior geometry, original list height, folded tasks, selection, 13 actors, 27 authored stories, 240 ticks at 48fps + historical fallback, timer and hide/show");
+    puts("Foreman rooftop passed: exterior geometry, compact list height, folded tasks, selection, 13 actors, 27 authored stories, 240 ticks at 48fps + historical fallback, timer and hide/show");
 }
 
 static void PumpPartnerPreview(NSTimeInterval duration) {

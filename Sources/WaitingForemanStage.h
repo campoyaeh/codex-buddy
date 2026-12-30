@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 CGFloat ForemanStageHeightForMascot(NSString *mascotID);
+CGFloat ForemanStageHeightForWidth(NSString *mascotID, CGFloat width);
 
 @interface WaitingForemanStage : NSView
 - (instancetype)initWithFrame:(NSRect)frame mascotID:(NSString *)mascotID;

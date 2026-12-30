@@ -8,6 +8,7 @@
 #import "MirrorDomainTests.m"
 #import "MirrorPickerIntentTests.m"
 #import "WaitingForemanTests.m"
+#import "CompactPanelTests.m"
 int RunNativeCoreTests(int argc,const char **argv);
 int RunMirrorDomainTests(BOOL bench);
 @interface CelebrationTestView : CelebrationView
@@ -936,6 +937,12 @@ static void CheckCelebrationWhileEditing(PanelController *controller) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         NSArray *args = NSProcessInfo.processInfo.arguments;
+        if ([args containsObject:@"--panel-ui-test"]) {
+            [NSApplication sharedApplication];
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+            CheckCompactPanel();
+            return 0;
+        }
         if ([args containsObject:@"--partner-preview-test"]) {
             [NSApplication sharedApplication];
             [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -1060,7 +1067,7 @@ int main(int argc, const char *argv[]) {
                 NSCAssert(NSMinX(name.frame) > NSMaxX(avatar.frame), @"The cat name appears next to the avatar");
                 for (NSView *button in tabs)
                     NSCAssert(NSMinX(button.frame) > NSMaxX(name.frame) && fabs(NSMidY(button.frame)-NSMidY(avatar.frame)) < 1, @"Tabs sit to the right of the cat name on the same line");
-                NSCAssert(controller.panel.frame.size.height == 462, @"Single-line header + compact search bar keeps the history panel compact");
+                NSCAssert(controller.panel.frame.size.height == 308, @"History shows eight rows plus the header and search bar");
                 NSCAssert(controller.showingHistory && !controller.collapsed && list().documentView.subviews.count == 11, @"History defaults to ten rows plus load more");
                 controller.historyQuery = @"历史对话 25"; [controller rebuild];
                 NSCAssert(list().documentView.subviews.count == 1, @"History search must filter matching entries");
@@ -1133,7 +1140,7 @@ int main(int argc, const char *argv[]) {
                 NSCAssert(!MascotHasCustomAvatar() && [owner.settings[@"mascotID"] isEqual:@"foreman"], @"Clearing custom avatar must fall back cleanly to foreman");
 
                 controller.collapsed = YES; [controller rebuild];
-                NSCAssert(controller.panel.frame.size.width == 206 && controller.panel.frame.size.height == 40, @"Identity changes must preserve compact capsule geometry");
+                NSCAssert(controller.panel.frame.size.width == 168 && controller.panel.frame.size.height == 32, @"Identity changes preserve the active capsule geometry");
                 puts("Mascots passed: 13 built-in designs, custom upload with auto background removal, persistence, menu and preview updates, and compact layout");
                 return 0;
             }
@@ -1153,17 +1160,16 @@ int main(int argc, const char *argv[]) {
                 controller.tasks = @[agDoneTask];
                 controller.collapsed = NO;
                 [controller rebuild];
-                [controller handleAntigravityNavigationResult:NO task:agDoneTask row:nil conversationID:uuid needsPermission:YES];
+                [controller handleAntigravityNavigationResult:NO task:agDoneTask row:nil needsPermission:YES];
                 NSCAssert(controller.tasks.count == 1 && !controller.removingTasks.count && !ReadJSON(@"dismissed.json")[antigravityTask] &&
                     controller.antigravityNeedsPermission && controller.antigravityNotice.length > 0,
-                    @"Antigravity fallback copy must keep the reminder undismissed when exact navigation did not succeed");
-                [controller handleAntigravityNavigationResult:YES task:agDoneTask row:nil conversationID:uuid needsPermission:NO];
+                    @"Antigravity navigation failure must keep the reminder undismissed when exact navigation did not succeed");
+                [controller handleAntigravityNavigationResult:YES task:agDoneTask row:nil needsPermission:NO];
                 NSCAssert([controller.removingTasks containsObject:antigravityTask], @"Verified Antigravity navigation must dismiss the reminder");
                 [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
                 NSCAssert(!controller.tasks.count && [ReadJSON(@"dismissed.json")[antigravityTask] isEqual:DismissalKey(agDoneTask)],
                     @"Verified Antigravity navigation must persist dismissal for that turn");
-                controller.antigravityNotice = nil;
-                controller.antigravityNeedsPermission = NO;
+                NSCAssert(!controller.antigravityNotice && !controller.antigravityNoticeTimer, @"Success clears pending navigation hints");
                 for (NSString *provider in @[@"claude",@"cursor",@"copilot",@"antigravity",@"gemini",@"windsurf",@"opencode",@"trae",@"codebuddy",@"qoder",@"qwencode",@"qianwen",@"deepseek",@"minimax",@"kimi"]) {
                     for (NSString *status in @[@"running",@"waiting",@"completed"]) {
                         NSString *taskID = [NSString stringWithFormat:@"%@:test-%@",provider,status];
@@ -2294,9 +2300,8 @@ int main(int argc, const char *argv[]) {
                 NSView *row = scroll.documentView.subviews.firstObject;
                 TaskButton *button = nil;
                 for (NSView *view in row.subviews) if ([view isKindOfClass:TaskButton.class]) button = (TaskButton *)view;
-                NSCAssert(button && row.subviews.count == 2, @"Each row has only a status dot and clickable title");
-                NSView *dot = row.subviews.firstObject;
-                NSCAssert(fabs(NSMidY(dot.frame)-NSMidY(button.frame)) < 0.1, @"Dot and title must share a vertical center");
+                NSCAssert([button.taskStatus isEqual:@"waiting"] && row.subviews.count == 1 && NSMinX(button.frame)==0,
+                          @"The title and symbol share the full click target");
                 for (NSView *taskRow in scroll.documentView.subviews) {
                     for (NSView *view in taskRow.subviews) {
                         if ([view isKindOfClass:TaskButton.class] && [((TaskButton *)view).threadID isEqual:@"preview-running"]) button = (TaskButton *)view;
@@ -2333,7 +2338,7 @@ int main(int argc, const char *argv[]) {
                 [controller toggleCollapsed:nil];
                 NSCAssert(!controller.collapsed, @"Tasks can expand");
                 [controller toggleCollapsed:nil];
-                NSCAssert(controller.panel.frame.size.height == 40, @"Collapsed height");
+                NSCAssert(controller.panel.frame.size.height == 32, @"Collapsed height");
                 NSDictionary *incoming = @{@"tasks":@[@{@"id":@"fresh",@"turn":@"next",@"status":@"running",@"title":@"新任务"}]};
                 NSData *snapshot = [NSJSONSerialization dataWithJSONObject:incoming options:0 error:NULL];
                 [snapshot writeToFile:[DataDirectory() stringByAppendingPathComponent:@"snapshot.json"] atomically:YES];
@@ -2524,7 +2529,7 @@ int main(int argc, const char *argv[]) {
                 NSCAssert(!controller.celebration.overlays.count && CACurrentMediaTime()-fullStart < 4, @"Maximum duration must clean up within four seconds");
                 printf("Maximum-duration playback cleaned up in %.3f seconds across %lu screen(s)\n", CACurrentMediaTime()-fullStart, (unsigned long)NSScreen.screens.count);
                 puts("Celebration passed: completion transition, compact frosted panel, upper-third placement, click-through, focus preservation, duplicate suppression, timed cleanup, disabled mode and persistent settings");
-                puts("Native UI passed: three status colors, centered dots, navigation animation, persistent removal, auto collapse and expansion");
+                puts("Native UI passed: three status symbols, navigation animation, persistent removal, auto collapse and expansion");
                 [controller.panel orderOut:nil];
                 return 0;
             }

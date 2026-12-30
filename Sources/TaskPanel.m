@@ -15,6 +15,11 @@
 #import "MonitorSupervisor.h"
 #import "BoundedDiagnostics.h"
 
+static const CGFloat TaskPanelWidth = 264;
+static const CGFloat TaskPanelHeader = 36;
+static const CGFloat TaskRowPitch = 30;
+static const CGFloat SubtaskRowPitch = 26;
+
 static NSString *DataDirectory(void) { return NSProcessInfo.processInfo.environment[@"TASK_PANEL_DATA_DIR"] ?: [NSHomeDirectory() stringByAppendingPathComponent:@".codex/task-manager"]; }
 static BOOL IsBuddyBundle(void) { return [NSBundle.mainBundle.bundleIdentifier isEqual:@"com.campoyaeh.codex-buddy"]; }
 static NSString *PanelScriptsDirectory(void) {
@@ -157,6 +162,7 @@ static NSString *MonitorUserFacingError(BOOL pythonAvailable, BOOL stale, NSStri
 @implementation CenteredLabel
 - (void)drawRect:(NSRect)dirtyRect {
     NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.alignment = self.alignment;
     style.lineBreakMode = NSLineBreakByTruncatingTail;
     NSDictionary *attributes = @{NSFontAttributeName:self.font, NSForegroundColorAttributeName:self.textColor, NSParagraphStyleAttributeName:style};
     CGFloat height = [self.stringValue sizeWithAttributes:attributes].height;
@@ -177,89 +183,30 @@ static NSColor *StatusColor(NSString *status) {
     if ([status isEqual:@"completed"]) return NSColor.systemBlueColor;
     return NSColor.systemGreenColor;
 }
-static PanelSurface *StatusDot(NSString *status, NSRect frame) {
-    PanelSurface *dot = [[PanelSurface alloc] initWithFrame:frame];
-    dot.fillColor = StatusColor(status);
-    dot.layer.cornerRadius = frame.size.width / 2;
-    dot.toolTip = [status isEqual:@"waiting"] ? @"待输入" : ([status isEqual:@"completed"] ? @"已完成" : @"进行中");
-    return dot;
+static NSString *StatusTitle(NSString *status) {
+    if ([status isEqual:@"waiting"]) return @"待输入";
+    if ([status isEqual:@"completed"]) return @"已完成";
+    return @"进行中";
 }
-static void ApplyWaitingDotAnimation(PanelSurface *dot, NSAppearance *appearance) {
-    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
-    dot.wantsLayer = YES;
-    dot.layer.masksToBounds = NO;
-    dot.fillColor = NSColor.clearColor;
-    CGFloat diameter = MIN(NSWidth(dot.bounds), NSHeight(dot.bounds));
-    CGPoint center = CGPointMake(NSMidX(dot.bounds), NSMidY(dot.bounds));
-    CGRect circle = CGRectMake(0, 0, diameter, diameter);
-    NSColor *waitingColor = StatusColor(@"waiting");
-    NSColor *amberColor = PanelColor(0xf5a623, 0xffd60a, 1.0);
-    CFTimeInterval duration = 1.8;
-    CFTimeInterval phase = fmod(CACurrentMediaTime(), duration);
+// Preserve contrast for small symbols in both appearances.
+static NSColor *StatusInk(NSString *status) {
+    if ([status isEqual:@"waiting"]) return PanelColor(0x88500C,0xFFCA72,1);
+    if ([status isEqual:@"completed"]) return PanelColor(0x215CA8,0x83BAFF,1);
+    return PanelColor(0x13673E,0x77D7A1,1);
+}
+static NSString *StatusSymbol(NSString *status) {
+    if ([status isEqual:@"waiting"]) return @"exclamationmark.circle.fill";
+    if ([status isEqual:@"completed"]) return @"checkmark.circle.fill";
+    if ([status isEqual:@"running"]) return @"play.circle.fill";
+    return @"clock";
+}
 
-    CALayer *halo = [CALayer layer];
-    halo.bounds = circle;
-    halo.position = center;
-    halo.anchorPoint = CGPointMake(0.5, 0.5);
-    halo.cornerRadius = diameter / 2;
-    halo.opacity = 0;
-
-    CALayer *core = [CALayer layer];
-    core.bounds = circle;
-    core.position = center;
-    core.anchorPoint = CGPointMake(0.5, 0.5);
-    core.cornerRadius = diameter / 2;
-    core.shadowOffset = CGSizeZero;
-    core.shadowRadius = 4.0;
-    core.shadowOpacity = 0.65;
-
-    [(appearance ?: dot.effectiveAppearance) performAsCurrentDrawingAppearance:^{
-        halo.backgroundColor = amberColor.CGColor;
-        core.backgroundColor = waitingColor.CGColor;
-        core.shadowColor = amberColor.CGColor;
-    }];
-
-    CABasicAnimation *haloScale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-    haloScale.fromValue = @1.0;
-    haloScale.toValue = @2.45;
-    CABasicAnimation *haloOpacity = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    haloOpacity.fromValue = @0.65;
-    haloOpacity.toValue = @0.0;
-    CAAnimationGroup *haloGroup = [CAAnimationGroup animation];
-    haloGroup.animations = @[haloScale, haloOpacity];
-    haloGroup.duration = duration;
-    haloGroup.repeatCount = HUGE_VALF;
-    haloGroup.removedOnCompletion = NO;
-    haloGroup.timeOffset = phase;
-    haloGroup.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.22f :1.0f :0.36f :1.0f];
-    [halo addAnimation:haloGroup forKey:@"waitingHalo"];
-    [dot.layer addSublayer:halo];
-
-    CAMediaTimingFunction *ease = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    CAKeyframeAnimation *coreOpacity = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-    coreOpacity.values = @[@1.0, @0.48, @1.0];
-    coreOpacity.keyTimes = @[@0.0, @0.5, @1.0];
-    coreOpacity.timingFunctions = @[ease, ease];
-    CAKeyframeAnimation *coreScale = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
-    coreScale.values = @[@1.0, @1.14, @1.0];
-    coreScale.keyTimes = @[@0.0, @0.5, @1.0];
-    coreScale.timingFunctions = @[ease, ease];
-    CAKeyframeAnimation *coreGlowRadius = [CAKeyframeAnimation animationWithKeyPath:@"shadowRadius"];
-    coreGlowRadius.values = @[@2.0, @6.5, @2.0];
-    coreGlowRadius.keyTimes = @[@0.0, @0.5, @1.0];
-    coreGlowRadius.timingFunctions = @[ease, ease];
-    CAKeyframeAnimation *coreGlowOpacity = [CAKeyframeAnimation animationWithKeyPath:@"shadowOpacity"];
-    coreGlowOpacity.values = @[@0.25, @0.9, @0.25];
-    coreGlowOpacity.keyTimes = @[@0.0, @0.5, @1.0];
-    coreGlowOpacity.timingFunctions = @[ease, ease];
-    CAAnimationGroup *coreGroup = [CAAnimationGroup animation];
-    coreGroup.animations = @[coreOpacity, coreScale, coreGlowRadius, coreGlowOpacity];
-    coreGroup.duration = duration;
-    coreGroup.repeatCount = HUGE_VALF;
-    coreGroup.removedOnCompletion = NO;
-    coreGroup.timeOffset = phase;
-    [core addAnimation:coreGroup forKey:@"waitingPulse"];
-    [dot.layer addSublayer:core];
+static NSImage *StatusIcon(NSString *status) {
+    NSImage *symbol = [NSImage imageWithSystemSymbolName:StatusSymbol(status)
+                              accessibilityDescription:status ? StatusTitle(status) : @"历史"];
+    // The foreground and disc are separate SF Symbol layers.
+    NSArray<NSColor *> *palette = status ? @[PanelColor(0xFFFFFF,0x19212B,1),StatusInk(status)] : @[NSColor.secondaryLabelColor];
+    return [symbol imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:palette]];
 }
 static void ApplyWaitingRowAnimation(PanelSurface *row, NSAppearance *appearance) {
     NSColor *amber = PanelColor(0xe5a000, 0xffd60a, 1.0);
@@ -329,6 +276,7 @@ static NSImage *SourceIcon(NSDictionary *task) {
 }
 @interface TaskButton : NSButton
 @property(copy) NSString *threadID;
+@property(copy) NSString *taskStatus;
 @end
 @implementation TaskButton
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
@@ -338,7 +286,7 @@ static NSImage *SourceIcon(NSDictionary *task) {
         [fill setFill];
         [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1) xRadius:6 yRadius:6] fill];
     }
-    if ([self.title isEqual:@"展开"] || [self.title isEqual:@"收起"]) {
+    if (self.action == @selector(toggleCollapsed:)) {
         CGFloat direction = [self.title isEqual:@"展开"] ? 1 : -1;
         NSPoint center = NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds));
         NSBezierPath *chevron = [NSBezierPath bezierPath];
@@ -354,9 +302,20 @@ static NSImage *SourceIcon(NSDictionary *task) {
     NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
     style.alignment = self.alignment;
     style.lineBreakMode = NSLineBreakByTruncatingTail;
+    CGFloat textX = 3;
+    if (self.taskStatus || self.action == @selector(openTask:)) {
+        // Draw inside the button so the symbol and title share one click target.
+        BOOL row = self.action == @selector(openTask:);
+        CGFloat size = row ? 13 : 12;
+        CGFloat x = row ? 6 : 4;
+        NSRect icon = NSMakeRect(x, floor((NSHeight(self.bounds)-size)/2), size, size);
+        [StatusIcon(self.taskStatus) drawInRect:icon fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                                      fraction:1 respectFlipped:YES hints:nil];
+        textX = NSMaxX(icon) + (row ? 5 : 1);
+    }
     NSDictionary *attributes = @{NSFontAttributeName:self.font ?: [NSFont systemFontOfSize:12], NSForegroundColorAttributeName:self.contentTintColor ?: NSColor.labelColor, NSParagraphStyleAttributeName:style};
     CGFloat textHeight = [self.title sizeWithAttributes:attributes].height;
-    [self.title drawInRect:NSMakeRect(3,(self.bounds.size.height-textHeight)/2,self.bounds.size.width-6,textHeight) withAttributes:attributes];
+    [self.title drawInRect:NSMakeRect(textX,(self.bounds.size.height-textHeight)/2,self.bounds.size.width-textX-3,textHeight) withAttributes:attributes];
 }
 @end
 @interface FlippedDocument : NSView
@@ -492,6 +451,9 @@ static NSScrollView *PanelScrollView(NSRect frame, CGFloat documentHeight) {
 @property BOOL navigatingAntigravity;
 @property(copy) NSString *antigravityNotice;
 @property BOOL antigravityNeedsPermission;
+@property(strong) NSTimer *antigravityNoticeTimer;
+@property BOOL didHintAntigravityPermission;
+@property BOOL didHintAntigravitySearch;
 @property(strong) NSTimer *autoCollapseTimer;
 @property BOOL pointerInsidePanel;
 @property NSTimeInterval autoCollapseDelay;
@@ -584,7 +546,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
         if (weakSelf.celebration.saveStatus) weakSelf.celebration.saveStatus.stringValue = msg;
         [weakSelf showToast:msg isError:NO duration:2.2];
     };
-    self.panel = [[FloatingPanel alloc] initWithContentRect:NSMakeRect(0,0,360,80)
+    self.panel = [[FloatingPanel alloc] initWithContentRect:NSMakeRect(0,0,TaskPanelWidth,80)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     self.panel.becomesKeyOnlyIfNeeded = YES;
     self.panel.delegate = self;
@@ -602,10 +564,11 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     if (!saved && IsBuddyBundle()) {
         saved = [NSUserDefaults.standardUserDefaults persistentDomainForName:@"codex-task-complete-popup"][@"TaskPanelFrame"];
     }
-    NSRect frame = saved ? NSRectFromString(saved) : NSMakeRect(NSMaxX(screen)-380, NSMaxY(screen)-110,360,80);
+    NSRect initialFrame = NSMakeRect(NSMaxX(screen)-TaskPanelWidth-20, NSMaxY(screen)-110,TaskPanelWidth,80);
+    NSRect frame = saved ? NSRectFromString(saved) : initialFrame;
     BOOL onScreen = NO;
     for (NSScreen *display in NSScreen.screens) if (NSIntersectsRect(display.visibleFrame, frame)) onScreen = YES;
-    if (!onScreen) frame.origin = NSMakePoint(NSMaxX(screen)-380,NSMaxY(screen)-110);
+    if (!onScreen) frame = initialFrame;
     [self.panel setFrame:frame display:NO];
     if (!self.preview) {
         self.pythonAvailable=HasSystemPython3();
@@ -1145,9 +1108,24 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     [self showToast:message isError:YES duration:3.0];
 }
 
+- (void)clearAntigravityNotice {
+    [self.antigravityNoticeTimer invalidate];
+    self.antigravityNoticeTimer = nil;
+    self.antigravityNotice = nil;
+    self.antigravityNeedsPermission = NO;
+}
+
 - (void)showAntigravityNotice:(NSString *)message permission:(BOOL)permission {
+    [self clearAntigravityNotice];
     self.antigravityNotice = message;
     self.antigravityNeedsPermission = permission;
+    __weak PanelController *weakSelf = self;
+    self.antigravityNoticeTimer = [NSTimer scheduledTimerWithTimeInterval:permission ? 6 : 3 repeats:NO block:^(NSTimer *timer) {
+        PanelController *owner = weakSelf;
+        if (owner.antigravityNoticeTimer != timer) return;
+        [owner clearAntigravityNotice];
+        [owner rebuild];
+    }];
     [self rebuild];
 }
 
@@ -1156,8 +1134,7 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
         self.settingsStore.mutableSettings[@"suppressAntigravityPermissionPrompt"] = @YES;
         [self.celebration saveChange:@"suppressAntigravityPermissionPrompt"];
     }
-    self.antigravityNotice = nil;
-    self.antigravityNeedsPermission = NO;
+    [self clearAntigravityNotice];
     [self rebuild];
 }
 
@@ -1168,57 +1145,75 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
     }
     NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
     BOOL trusted = AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
-    if (!trusted) [self showAntigravityNotice:@"请在系统设置中开启「工头喵」，再点击任务。" permission:YES];
+    [self clearAntigravityNotice];
+    self.didHintAntigravityPermission = NO;
+    if (!trusted) [self showAntigravityNotice:@"请在系统设置中允许\n工头喵使用辅助功能" permission:YES];
+    else [self rebuild];
     NSURL *accessibility = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
     [NSWorkspace.sharedWorkspace openURL:accessibility];
 }
 
-- (void)copyAntigravitySearchID:(NSString *)conversationID permission:(BOOL)permission rebuild:(BOOL)shouldRebuild {
-    NSPasteboard *clipboard = NSPasteboard.generalPasteboard;
-    [clipboard clearContents];
-    BOOL copied = [clipboard setString:conversationID forType:NSPasteboardTypeString];
-    if (copied && permission && [self.settingsStore.mutableSettings[@"suppressAntigravityPermissionPrompt"] boolValue]) {
-        self.antigravityNotice = nil;
-        self.antigravityNeedsPermission = NO;
-        if (shouldRebuild) [self rebuild];
-        return;
-    }
-    NSString *message = @"无法复制会话 ID，请重试。";
-    if (copied) {
-        message = permission ? @"「工头喵」尚未授权。已复制会话 ID，按 ⌘K 粘贴搜索。" :
-            @"已复制会话 ID，在 Antigravity 按 ⌘K 粘贴搜索。";
-    }
-    self.antigravityNotice = message;
-    self.antigravityNeedsPermission = permission;
-    if (shouldRebuild) [self rebuild];
+static NSString *AntigravityTargetID(NSDictionary *task) {
+    if (![task[@"provider"] isEqual:@"antigravity"]) return nil;
+    return AntigravityConversationID(task[@"navigation_id"]) ?: AntigravityConversationID(task[@"id"]);
 }
 
-- (void)handleAntigravityNavigationResult:(BOOL)opened task:(NSDictionary *)task row:(NSView *)row conversationID:(NSString *)conversationID needsPermission:(BOOL)needsPermission {
+- (BOOL)addAntigravityCopyItemToMenu:(NSMenu *)menu task:(NSDictionary *)task {
+    NSString *conversationID = AntigravityTargetID(task);
+    if (!conversationID) return NO;
+    NSMenuItem *copy = [menu addItemWithTitle:@"复制会话 ID" action:@selector(copyAntigravitySearchID:) keyEquivalent:@""];
+    copy.target = self;
+    copy.representedObject = conversationID;
+    return YES;
+}
+
+- (NSPasteboard *)conversationPasteboard { return NSPasteboard.generalPasteboard; }
+
+- (void)copyAntigravitySearchID:(NSMenuItem *)sender {
+    NSString *conversationID = sender.representedObject;
+    if (![conversationID isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:conversationID]) return;
+    [self clearAntigravityNotice];
+    NSPasteboard *clipboard = self.conversationPasteboard;
+    [clipboard clearContents];
+    BOOL copied = [clipboard setString:conversationID forType:NSPasteboardTypeString];
+    [self showToast:copied ? @"已复制，按 ⌘K 粘贴搜索" : @"复制失败，请重试" isError:!copied duration:2];
+}
+
+- (void)handleAntigravityNavigationResult:(BOOL)opened task:(NSDictionary *)task row:(NSView *)row needsPermission:(BOOL)needsPermission {
+    [self clearAntigravityNotice];
     if (opened) {
         [self finishOpeningTask:task row:row opened:YES];
         if (!self.removingTasks.count) [self rebuild];
         return;
     }
-    // Keep waiting/completed reminders intact when only the app opened or the
-    // conversation ID was copied; native view receipts or a later successful jump
-    // will dismiss the reminder once the user actually views the conversation.
-    [self copyAntigravitySearchID:conversationID permission:needsPermission rebuild:YES];
+    // Opening the app alone never acknowledges a reminder or writes to the clipboard.
+    if (needsPermission) {
+        if (!self.didHintAntigravityPermission && ![self.settingsStore.mutableSettings[@"suppressAntigravityPermissionPrompt"] boolValue]) {
+            self.didHintAntigravityPermission = YES;
+            [self showAntigravityNotice:@"授权后可直达会话\n也可右键复制会话 ID" permission:YES];
+            return;
+        }
+    } else if (!self.didHintAntigravitySearch) {
+        self.didHintAntigravitySearch = YES;
+        [self showAntigravityNotice:@"未定位到会话，可右键复制会话 ID" permission:NO];
+        return;
+    }
+    [self rebuild];
 }
 
 - (void)openAntigravityTask:(NSDictionary *)task row:(NSView *)row {
     if (self.navigatingAntigravity) return;
-    NSString *conversationID = AntigravityConversationID(task[@"navigation_id"]) ?: AntigravityConversationID(task[@"id"]);
+    NSString *conversationID = AntigravityTargetID(task);
     if (!conversationID) {
-        [self showAntigravityNotice:@"这条 Antigravity 记录缺少有效的会话 ID。" permission:NO];
+        [self showAntigravityNotice:@"会话 ID 无效，无法定位" permission:NO];
         return;
     }
     NSURL *application = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:AntigravityBundleID];
     if (!application) {
-        [self showAntigravityNotice:@"未找到 Antigravity 桌面应用。" permission:NO];
+        [self showAntigravityNotice:@"未找到 Antigravity 桌面应用" permission:NO];
         return;
     }
-    self.antigravityNotice = nil;
-    self.antigravityNeedsPermission = NO;
+    [self clearAntigravityNotice];
     self.navigatingAntigravity = YES;
     [self.openingTasks addObject:task[@"id"]];
     void (^finish)(void) = ^{
@@ -1230,17 +1225,17 @@ static OSStatus MirrorHotKeyCallback(EventHandlerCallRef nextHandler, EventRef t
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!app || error) {
                     finish();
-                    [self showAntigravityNotice:@"打开 Antigravity 失败，请重试。" permission:NO];
+                    [self showAntigravityNotice:@"无法打开 Antigravity，请重试" permission:NO];
                     return;
                 }
                 if (!AXIsProcessTrusted()) {
                     finish();
-                    [self handleAntigravityNavigationResult:NO task:task row:row conversationID:conversationID needsPermission:YES];
+                    [self handleAntigravityNavigationResult:NO task:task row:row needsPermission:YES];
                     return;
                 }
                 OpenAntigravityConversation(app,conversationID,^(BOOL opened) {
                     finish();
-                    [self handleAntigravityNavigationResult:opened task:task row:row conversationID:conversationID needsPermission:!AXIsProcessTrusted()];
+                    [self handleAntigravityNavigationResult:opened task:task row:row needsPermission:!AXIsProcessTrusted()];
                 });
             });
         }];
@@ -1547,9 +1542,9 @@ static NSInteger SourceSortRank(NSDictionary *source) {
         [self.foremanStage syncPlayback:nil];
         return;
     }
-    CGFloat roofHeight = ForemanStageHeightForMascot(self.foremanStage.mascotID);
+    CGFloat roofHeight = ForemanStageHeightForWidth(self.foremanStage.mascotID,NSWidth(self.panel.frame));
     if (!window) {
-        self.foremanWindow = [[FloatingPanel alloc] initWithContentRect:NSMakeRect(0,0,360,roofHeight)
+        self.foremanWindow = [[FloatingPanel alloc] initWithContentRect:NSMakeRect(0,0,NSWidth(self.panel.frame),roofHeight)
             styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
         window = self.foremanWindow;
         window.backgroundColor = NSColor.clearColor;
@@ -1572,7 +1567,7 @@ static NSInteger SourceSortRank(NSDictionary *source) {
 - (void)windowDidMove:(NSNotification *)notification {
     if (self.rebuilding) return;
     if (self.firstWaitingID && self.panel.screen) {
-        CGFloat ceiling = NSMaxY(self.panel.screen.visibleFrame)-ForemanStageHeightForMascot(self.foremanStage.mascotID)-2;
+        CGFloat ceiling = NSMaxY(self.panel.screen.visibleFrame)-ForemanStageHeightForWidth(self.foremanStage.mascotID,NSWidth(self.panel.frame))-2;
         if (NSMaxY(self.panel.frame) > ceiling) {
             self.rebuilding = YES;
             [self.panel setFrameTopLeftPoint:NSMakePoint(NSMinX(self.panel.frame),ceiling)];
@@ -1589,19 +1584,21 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     self.tasks = [self.tasks filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *task, NSDictionary *bindings) {
         return [@[@"running", @"waiting", @"completed"] containsObject:task[@"status"]];
     }]];
-    NSInteger waiting = 0;
+    NSInteger waiting = 0, running = 0, finished = 0;
     NSString *firstWaitingID = nil;
     for (NSDictionary *task in self.tasks) {
         if ([task[@"status"] isEqual:@"waiting"]) {
             waiting++;
             if (!firstWaitingID) firstWaitingID = task[@"id"];
-        }
+        } else if ([task[@"status"] isEqual:@"running"]) running++;
+        else if ([task[@"status"] isEqual:@"completed"]) finished++;
         NSArray *subs = [task[@"subtasks"] isKindOfClass:NSArray.class] ? task[@"subtasks"] : nil;
         for (NSDictionary *sub in subs) {
             if ([sub[@"status"] isEqual:@"waiting"]) {
                 waiting++;
                 if (!firstWaitingID) firstWaitingID = sub[@"id"];
-            }
+            } else if ([sub[@"status"] isEqual:@"running"]) running++;
+            else if ([sub[@"status"] isEqual:@"completed"]) finished++;
         }
     }
     self.statusItem.button.image = MascotImage(self.settingsStore.mutableSettings[@"mascotID"],20);
@@ -1616,24 +1613,26 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     NSArray *historyPool = self.showingHistory ? [self filteredHistory] : @[];
     NSArray *displayed = self.showingHistory ? [historyPool subarrayWithRange:NSMakeRange(0,MIN(self.historyLimit,historyPool.count))] : self.tasks;
     BOOL hasMore = self.showingHistory && historyPool.count > displayed.count;
-    CGFloat width = self.collapsed ? 206 : 360;
+    BOOL showCounts = self.collapsed && self.tasks.count;
+    CGFloat width = self.collapsed ? (showCounts ? 168 : 148) : TaskPanelWidth;
     CGFloat rowsHeight = 0;
     for (NSDictionary *task in displayed) {
-        rowsHeight += 38;
+        rowsHeight += TaskRowPitch;
         NSArray *subs = [task[@"subtasks"] isKindOfClass:NSArray.class] ? task[@"subtasks"] : nil;
         if (subs.count && [self.expandedTasks containsObject:task[@"id"]]) {
-            rowsHeight += subs.count * 32 + 2;
+            rowsHeight += subs.count * SubtaskRowPitch + 2;
         }
     }
-    if (hasMore) rowsHeight += 32;
-    CGFloat searchHeight = (!self.collapsed && self.showingHistory) ? 32 : 0;
-    CGFloat toastHeight = (!self.collapsed && self.toastMessage.length) ? 34 : 0;
-    CGFloat noticeHeight = self.antigravityNotice.length ? 48 : 0;
+    if (hasMore) rowsHeight += TaskRowPitch;
+    CGFloat searchHeight = (!self.collapsed && self.showingHistory) ? 28 : 0;
+    CGFloat toastHeight = (!self.collapsed && self.toastMessage.length) ? 30 : 0;
+    CGFloat noticeHeight = self.antigravityNotice.length ? (self.antigravityNeedsPermission ? 46 : 30) : 0;
     CGFloat bottomInset = toastHeight + noticeHeight;
     self.firstWaitingID = !self.collapsed && !self.showingHistory ? firstWaitingID : nil;
-    CGFloat roofHeight = self.firstWaitingID ? ForemanStageHeightForMascot(self.settingsStore.mutableSettings[@"mascotID"]) : 0;
-    CGFloat listHeight = MIN(rowsHeight, MIN(380, MAX(0, screen.visibleFrame.size.height - 100 - bottomInset - searchHeight - roofHeight)));
-    CGFloat height = self.collapsed ? 40 : 50 + searchHeight + bottomInset + (displayed.count ? listHeight : 30);
+    CGFloat roofHeight = self.firstWaitingID ? ForemanStageHeightForWidth(self.settingsStore.mutableSettings[@"mascotID"],width) : 0;
+    CGFloat listHeight = MIN(rowsHeight, MIN(8 * TaskRowPitch, MAX(0, screen.visibleFrame.size.height - 100 - bottomInset - searchHeight - roofHeight)));
+    CGFloat listInset = 4;
+    CGFloat height = self.collapsed ? 32 : TaskPanelHeader + listInset + searchHeight + bottomInset + (displayed.count ? listHeight : 26);
     self.panel.allowKeyWindow = (!self.collapsed && self.showingHistory);
     BOOL keepSearchFocus = (self.historySearchField && self.panel.firstResponder == self.historySearchField.currentEditor);
     NSRect old = self.panel.frame;
@@ -1648,7 +1647,7 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     root.onMouseEntered = ^{ [weakHover panelPointerDidEnter]; };
     root.onMouseExited = ^{ [weakHover panelPointerDidExit]; };
     root.fillColor = PanelColor(0xf8faff,0x1a1c21,0.98);
-    root.layer.cornerRadius = self.collapsed ? 20 : 16;
+    root.layer.cornerRadius = self.collapsed ? height / 2 : 13;
     root.layer.masksToBounds = YES;
     root.layer.borderWidth = 0.5;
     root.outlineColor = [NSColor.separatorColor colorWithAlphaComponent:0.5];
@@ -1683,38 +1682,63 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     [panelMenu addItemWithTitle:@"退出应用" action:@selector(quitApplication:) keyEquivalent:@""].target = self;
     root.menu = panelMenu;
     self.panel.contentView = root;
-    NSString *summaryStatus = waiting ? @"waiting" : @"running";
-    BOOL allCompleted = self.tasks.count > 0;
-    for (NSDictionary *task in self.tasks) if (![task[@"status"] isEqual:@"completed"]) allCompleted = NO;
-    if (allCompleted) summaryStatus = @"completed";
-    NSString *heading = self.collapsed && self.tasks.count
-        ? [NSString stringWithFormat:@"%@ · %lu",roleName,(unsigned long)self.tasks.count] : roleName;
-    if (self.collapsed && dnd) heading = [heading stringByAppendingString:@" · 勿扰"];
-    NSTextField *title = Label(heading, self.collapsed ? 12 : 14, NSColor.labelColor);
-    title.font = [NSFont systemFontOfSize:self.collapsed ? 12 : 14 weight:NSFontWeightSemibold];
-    title.frame = self.collapsed ? NSMakeRect(46,0,width-88,height) : NSMakeRect(48,height-36,156,24);
-    title.toolTip = roleName;
-    [root addSubview:title];
-    MascotAvatarView *mascot = [[MascotAvatarView alloc] initWithFrame:self.collapsed ? NSMakeRect(8,4,32,32) : NSMakeRect(12,height-39,30,30)];
+    NSString *summaryStatus = waiting ? @"waiting" : (running || !finished ? @"running" : @"completed");
+    CGFloat headerY = height - TaskPanelHeader / 2;
+    CGFloat tabsX = width - 112;
+    NSString *heading = self.collapsed && dnd ? [roleName stringByAppendingString:@" · 勿扰"] : roleName;
+    NSString *hint = self.monitorError.length ? [NSString stringWithFormat:@"%@\n%@",heading,self.monitorError] : heading;
+    NSTextField *title = nil;
+    if (showCounts) {
+        NSArray *statuses = @[@"waiting",@"completed",@"running"];
+        NSArray<NSNumber *> *counts = @[@(waiting),@(finished),@(running)];
+        for (NSUInteger i = 0; i < statuses.count; i++) {
+            NSString *status = statuses[i];
+            NSInteger n = [counts[i] integerValue];
+            NSString *full = [NSString stringWithFormat:@"%@ %ld",StatusTitle(status),(long)n];
+            NSString *text = n > 99 ? @"99+" : counts[i].stringValue;
+            NSImageView *icon = [[NSImageView alloc] initWithFrame:NSMakeRect(31 + 37*i,10,12,12)];
+            icon.image = StatusIcon(status);
+            icon.imageScaling = NSImageScaleProportionallyUpOrDown;
+            icon.alphaValue = n ? 1 : 0.5;
+            icon.toolTip = full;
+            icon.accessibilityElement = NO;
+            [root addSubview:icon];
+            NSTextField *field = Label(text,10,n ? StatusInk(status) : NSColor.secondaryLabelColor);
+            field.font = [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightSemibold];
+            field.frame = NSMakeRect(45 + 37*i,0,22,height);
+            field.toolTip = [NSString stringWithFormat:@"%@\n%@（含协同子任务）",hint,full];
+            field.accessibilityLabel = full;
+            [root addSubview:field];
+        }
+    } else {
+        CGFloat fontSize = self.collapsed ? 11 : 12;
+        title = Label(heading,fontSize,self.monitorError.length ? NSColor.systemOrangeColor : NSColor.labelColor);
+        title.font = [NSFont systemFontOfSize:fontSize weight:NSFontWeightSemibold];
+        title.frame = self.collapsed ? NSMakeRect(36,0,width-66,height) : NSMakeRect(38,headerY-12,tabsX-42,24);
+        title.toolTip = hint;
+        [root addSubview:title];
+    }
+    MascotAvatarView *mascot = [[MascotAvatarView alloc] initWithFrame:self.collapsed ? NSMakeRect(6,5,22,22) : NSMakeRect(8,headerY-12,24,24)];
     mascot.mascotID = self.settingsStore.mutableSettings[@"mascotID"];
-    mascot.state = allCompleted ? @"completed" : summaryStatus;
-    mascot.toolTip = title.toolTip;
-    mascot.accessibilityElement = YES; mascot.accessibilityLabel = title.toolTip;
+    mascot.state = summaryStatus;
+    mascot.toolTip = hint;
+    mascot.accessibilityElement = YES; mascot.accessibilityLabel = hint;
     [root addSubview:mascot];
     if (!self.panel.orderingChanged) self.panel.orderingChanged = ^{ [weakHover syncForemanWindow]; };
     if (self.firstWaitingID) {
         if (!self.foremanStage) self.foremanStage = [[WaitingForemanStage alloc] initWithFrame:NSMakeRect(0,0,width,roofHeight) mascotID:mascot.mascotID];
         self.foremanStage.mascotID = mascot.mascotID;
-        TaskButton *count = [TaskButton buttonWithTitle:[NSString stringWithFormat:@"%ld 项待确认 ›",(long)waiting] target:self action:@selector(openFirstWaitingTask:)];
+        NSString *total = waiting > 99 ? @"99+" : @(waiting).stringValue;
+        TaskButton *count = [TaskButton buttonWithTitle:[total stringByAppendingString:@" ›"] target:self action:@selector(openFirstWaitingTask:)];
+        count.taskStatus = @"waiting";
         count.bordered = NO;
         count.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
-        count.contentTintColor = PanelColor(0x89521C,0xF5C57C,1);
-        [count sizeToFit];
-        CGFloat badgeWidth = MIN(94,NSWidth(count.frame)+4);
-        count.frame = NSMakeRect(207-badgeWidth,height-36,badgeWidth,24);
-        title.frame = NSMakeRect(48,height-36,NSMinX(count.frame)-52,24);
-        count.toolTip = @"打开第一项待确认任务";
-        count.accessibilityLabel = [count.title stringByAppendingString:@"，打开第一项"];
+        count.contentTintColor = StatusInk(@"waiting");
+        CGFloat badgeWidth = ceil([count.title sizeWithAttributes:@{NSFontAttributeName:count.font}].width)+24;
+        count.frame = NSMakeRect(tabsX-5-badgeWidth,headerY-12,badgeWidth,24);
+        title.frame = NSMakeRect(38,headerY-12,NSMinX(count.frame)-42,24);
+        count.toolTip = [NSString stringWithFormat:@"待输入 %ld，打开第一项（含审批和协同子任务）",(long)waiting];
+        count.accessibilityLabel = count.toolTip;
         [root addSubview:count];
         TaskButton *change = [TaskButton buttonWithTitle:@"" target:self.foremanStage action:@selector(nextPair:)];
         change.bordered = NO;
@@ -1724,17 +1748,16 @@ static NSInteger SourceSortRank(NSDictionary *source) {
         [root addSubview:change];
     }
     [self syncForemanWindow];
-    if (self.collapsed) {
-        PanelSurface *dot = StatusDot(summaryStatus, NSMakeRect(33,7,6,6));
-        if (!self.tasks.count) dot.fillColor = NSColor.tertiaryLabelColor;
-        [root addSubview:dot];
-        if (self.tasks.count && [summaryStatus isEqual:@"waiting"]) {
-            ApplyWaitingDotAnimation(dot, self.panel.effectiveAppearance);
-        }
+    if (showCounts && dnd) {
+        NSImageView *moon = [[NSImageView alloc] initWithFrame:NSMakeRect(19,3,11,11)];
+        moon.image = [NSImage imageWithSystemSymbolName:@"moon.fill" accessibilityDescription:@"勿扰"];
+        moon.contentTintColor = StatusInk(@"waiting");
+        moon.toolTip = @"勿扰模式";
+        [root addSubview:moon];
     }
     TaskButton *collapse = [TaskButton buttonWithTitle:self.collapsed ? @"展开" : @"收起" target:self action:@selector(toggleCollapsed:)];
     collapse.bordered = NO;
-    collapse.frame = NSMakeRect(width-38,height-(self.collapsed ? 32 : 36),26,24);
+    collapse.frame = NSMakeRect(width-(self.collapsed ? 25 : 29),(self.collapsed ? height/2 : headerY)-12,24,24);
     collapse.toolTip = self.collapsed ? @"展开任务" : @"收起任务";
     collapse.accessibilityLabel = collapse.toolTip;
     [root addSubview:collapse];
@@ -1750,10 +1773,11 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     }
     if (self.collapsed) return;
     if (noticeHeight) {
-        NSTextField *notice = [NSTextField wrappingLabelWithString:self.antigravityNotice];
-        notice.font = [NSFont systemFontOfSize:12];
-        notice.textColor = NSColor.secondaryLabelColor;
-        notice.frame = NSMakeRect(16,8,width - (self.antigravityNeedsPermission ? 118 : 50),34);
+        NSTextField *notice = self.antigravityNeedsPermission ? [NSTextField wrappingLabelWithString:self.antigravityNotice] :
+            Label(self.antigravityNotice,11,NSColor.secondaryLabelColor);
+        notice.font = [NSFont systemFontOfSize:11];
+        notice.textColor = NSColor.labelColor;
+        notice.frame = NSMakeRect(12,5,width - (self.antigravityNeedsPermission ? 110 : 46),noticeHeight-12);
         [root addSubview:notice];
         if (self.antigravityNeedsPermission) {
             NSButton *authorize = [TaskButton buttonWithTitle:@"去授权" target:self action:@selector(requestAntigravityAccess:)];
@@ -1766,32 +1790,33 @@ static NSInteger SourceSortRank(NSDictionary *source) {
         dismiss.contentTintColor = NSColor.secondaryLabelColor;
         dismiss.accessibilityLabel = @"关闭提示";
         dismiss.toolTip = self.antigravityNeedsPermission ? @"关闭并不再提示授权" : @"关闭提示";
-        dismiss.frame = NSMakeRect(width-30,13,22,24);
+        dismiss.frame = NSMakeRect(width-30,noticeHeight/2-12,22,24);
         [root addSubview:dismiss];
     }
     if (toastHeight) {
-        PanelSurface *toastBar = [[PanelSurface alloc] initWithFrame:NSMakeRect(10, 8 + noticeHeight, width - 20, 26)];
+        PanelSurface *toastBar = [[PanelSurface alloc] initWithFrame:NSMakeRect(7, 6 + noticeHeight, width - 14, 24)];
         NSColor *accent = self.toastIsError ? NSColor.systemOrangeColor : NSColor.systemBlueColor;
         toastBar.fillColor = [accent colorWithAlphaComponent:0.16];
         toastBar.outlineColor = [accent colorWithAlphaComponent:0.42];
         toastBar.layer.borderWidth = 0.75;
         toastBar.layer.cornerRadius = 7;
-        NSTextField *toastLabel = Label(self.toastMessage, 11.5, self.toastIsError ? NSColor.systemOrangeColor : NSColor.labelColor);
-        toastLabel.frame = NSMakeRect(10, 0, width - 40, 26);
+        NSTextField *toastLabel = Label(self.toastMessage, 11, self.toastIsError ? StatusInk(@"waiting") : NSColor.labelColor);
+        toastLabel.frame = NSMakeRect(8, 0, width - 30, 24);
+        toastLabel.toolTip = self.toastMessage;
         [toastBar addSubview:toastLabel];
         [root addSubview:toastBar];
     }
     if (searchHeight) {
         if (!self.historySearchField) {
-            self.historySearchField = [[NSSearchField alloc] initWithFrame:NSMakeRect(12, height - 74, width - 24, 24)];
+            self.historySearchField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
             self.historySearchField.controlSize = NSControlSizeSmall;
-            self.historySearchField.font = [NSFont systemFontOfSize:12];
+            self.historySearchField.font = [NSFont systemFontOfSize:11];
             self.historySearchField.placeholderString = @"搜索历史（标题 / 项目 / 应用）";
             self.historySearchField.sendsWholeSearchString = NO;
             self.historySearchField.sendsSearchStringImmediately = YES;
             self.historySearchField.delegate = self;
         }
-        self.historySearchField.frame = NSMakeRect(12, height - 74, width - 24, 24);
+        self.historySearchField.frame = NSMakeRect(8,height-TaskPanelHeader-22,width-16,22);
         [root addSubview:self.historySearchField];
         if (keepSearchFocus) {
             [self.panel makeFirstResponder:self.historySearchField];
@@ -1799,35 +1824,31 @@ static NSInteger SourceSortRank(NSDictionary *source) {
             if (editor) editor.selectedRange = NSMakeRange(self.historySearchField.stringValue.length, 0);
         }
     }
-    if (self.monitorError.length) {
-        title.textColor = NSColor.systemOrangeColor;
-        title.toolTip = [NSString stringWithFormat:@"%@\n%@",heading,self.monitorError];
-    }
     for (NSInteger tab = 0; tab < 2; tab++) {
         TaskButton *button = [TaskButton buttonWithTitle:tab ? @"历史" : @"当前" target:self action:@selector(selectList:)];
         button.tag = tab;
         button.bordered = self.showingHistory == (tab == 1);
-        button.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        button.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
         button.contentTintColor = button.bordered ? NSColor.labelColor : NSColor.secondaryLabelColor;
-        button.frame = NSMakeRect(212 + tab * 50,height-37,46,26);
+        button.frame = NSMakeRect(tabsX + tab * 40,headerY-12,38,24);
         [root addSubview:button];
     }
     if (!displayed.count) {
         NSString *emptyText = self.showingHistory
             ? (self.historyQuery.length ? @"没有匹配的历史对话" : @"暂无历史对话")
-            : @"当前没有进行中的任务";
-        NSTextField *empty = Label(emptyText,12,NSColor.tertiaryLabelColor);
-        empty.frame = NSMakeRect(16,17+bottomInset,width-32,20);
+            : @"当前没有任务";
+        NSTextField *empty = Label(emptyText,11,NSColor.secondaryLabelColor);
+        empty.frame = NSMakeRect(12,9+bottomInset,width-24,20);
         [root addSubview:empty];
         return;
     }
-    NSScrollView *scroll = PanelScrollView(NSMakeRect(8,8+bottomInset,width-16,listHeight), rowsHeight);
+    NSScrollView *scroll = PanelScrollView(NSMakeRect(6,listInset+bottomInset,width-12,listHeight),rowsHeight);
     NSView *document = scroll.documentView;
     // Reserve the hit area even when macOS overlays the scroller on the document.
     CGFloat scrollerGutter = scroll.hasVerticalScroller ? MAX(
         [PanelScroller scrollerWidthForControlSize:NSControlSizeSmall scrollerStyle:NSScrollerStyleOverlay],
         [PanelScroller scrollerWidthForControlSize:NSControlSizeSmall scrollerStyle:NSScrollerStyleLegacy]) : 0;
-    CGFloat rowWidth = NSWidth(scroll.frame) - scrollerGutter - 4;
+    CGFloat rowWidth = NSWidth(scroll.frame) - scrollerGutter;
     [scroll.contentView scrollToPoint:NSMakePoint(0,MIN(previousScroll,MAX(0,rowsHeight-listHeight)))];
     [scroll reflectScrolledClipView:scroll.contentView];
     [root addSubview:scroll];
@@ -1838,10 +1859,11 @@ static NSInteger SourceSortRank(NSDictionary *source) {
         NSArray *subtasks = [task[@"subtasks"] isKindOfClass:NSArray.class] ? task[@"subtasks"] : nil;
         BOOL hasSubtasks = subtasks.count > 0;
         BOOL isExpanded = hasSubtasks && [self.expandedTasks containsObject:task[@"id"]];
-        NSColor *color = StatusColor(task[@"status"]);
-        PanelSurface *row = [[PanelSurface alloc] initWithFrame:NSMakeRect(0,y,rowWidth,34)];
+        NSColor *color = self.showingHistory ? NSColor.secondaryLabelColor : StatusColor(task[@"status"]);
+        CGFloat rowHeight = TaskRowPitch - 3;
+        PanelSurface *row = [[PanelSurface alloc] initWithFrame:NSMakeRect(0,y,rowWidth,rowHeight)];
         row.fillColor = [color colorWithAlphaComponent:0.055];
-        row.layer.cornerRadius = 8;
+        row.layer.cornerRadius = 7;
         NSMenu *rowMenu = [NSMenu new];
         if (!self.showingHistory) {
             NSString *title = [@"running" isEqual:task[@"status"]] ? @"移出列表" : @"标为已读";
@@ -1852,28 +1874,20 @@ static NSInteger SourceSortRank(NSDictionary *source) {
             NSMenuItem *resume = [rowMenu addItemWithTitle:@"复制会话恢复命令" action:@selector(copyResume:) keyEquivalent:@""];
             resume.target = self; resume.representedObject = task[@"resume_command"];
         }
+        BOOL canCopyID = [self addAntigravityCopyItemToMenu:rowMenu task:task];
         row.menu = rowMenu;
         [document addSubview:row];
         if (!self.showingHistory && needsInput) {
             ApplyWaitingRowAnimation(row, self.panel.effectiveAppearance);
         }
-        PanelSurface *state = StatusDot(task[@"status"], NSMakeRect(11,13.5,7,7));
-        if (self.showingHistory) {
-            state.fillColor = NSColor.tertiaryLabelColor;
-            state.toolTip = @"历史对话";
-        }
-        [row addSubview:state];
-        if (!self.showingHistory && needsInput) {
-            ApplyWaitingDotAnimation(state, self.panel.effectiveAppearance);
-        }
         TaskButton *open = [TaskButton buttonWithTitle:task[@"title"] ?: @"Codex 任务" target:self action:@selector(openTask:)];
         open.threadID = task[@"id"];
         open.bordered = NO;
         open.alignment = NSTextAlignmentLeft;
-        open.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        open.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+        open.taskStatus = self.showingHistory ? nil : task[@"status"];
         BOOL hasSource = [task[@"source"] length] > 0;
-        CGFloat rightReserve = (hasSource ? 58 : 28) + (hasSubtasks ? 42 : 0);
-        open.frame = NSMakeRect(23,0,MAX(40, rowWidth - rightReserve),34);
+        CGFloat titleEnd = rowWidth - (hasSource ? 26 : 5);
         open.toolTip = [NSString stringWithFormat:@"%@%@%@",task[@"source"] ?: @"Codex",@" · ",task[@"title"] ?: @""];
         if ([task[@"navigation"] isEqual:@"application"]) open.toolTip = [open.toolTip stringByAppendingString:[task[@"status"] isEqual:@"running"] ? @"\n点击返回应用；运行中任务继续保留" : @"\n点击返回应用并标为已读"];
         if (self.showingHistory) {
@@ -1881,42 +1895,48 @@ static NSInteger SourceSortRank(NSDictionary *source) {
             NSString *updated = [task[@"updated"] doubleValue] > 0 ? [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle] : @"";
             open.toolTip = [NSString stringWithFormat:@"%@ · %@\n%@",task[@"source"] ?: @"Codex",task[@"title"] ?: @"",updated];
         }
-        if ([task[@"provider"] isEqual:@"antigravity"]) {
-            open.toolTip = [NSString stringWithFormat:@"%@ · %@\n点击打开对应对话",task[@"source"] ?: @"Antigravity",task[@"title"] ?: @""];
+        if (canCopyID) {
+            open.toolTip = [NSString stringWithFormat:@"%@ · %@\n点击打开对应对话，右键可复制会话 ID",task[@"source"] ?: @"Antigravity",task[@"title"] ?: @""];
         }
+        if (open.taskStatus) open.toolTip = [NSString stringWithFormat:@"%@ · %@",StatusTitle(open.taskStatus),open.toolTip];
         open.menu = rowMenu;
-        open.accessibilityLabel = [NSString stringWithFormat:@"%@，打开聊天 %@", self.showingHistory ? @"历史对话" : needsInput ? @"待输入" : (completed ? @"已完成" : @"进行中"), open.title];
-        [row addSubview:open];
+        open.accessibilityLabel = [NSString stringWithFormat:@"%@，打开聊天 %@", self.showingHistory ? @"历史对话" : StatusTitle(open.taskStatus), open.title];
         if (hasSubtasks) {
-            BOOL subWaiting = NO;
+            NSInteger subWaiting = 0;
             NSInteger subRunning = 0;
             for (NSDictionary *sub in subtasks) {
-                if ([sub[@"status"] isEqual:@"waiting"]) subWaiting = YES;
+                if ([sub[@"status"] isEqual:@"waiting"]) subWaiting++;
                 else if ([sub[@"status"] isEqual:@"running"]) subRunning++;
             }
-            CGFloat pillX = hasSource ? (rowWidth - 70) : (rowWidth - 44);
-            PanelSurface *pill = [[PanelSurface alloc] initWithFrame:NSMakeRect(pillX, 7, 38, 20)];
+            BOOL showWaiting = !self.showingHistory && !isExpanded && subWaiting;
+            NSString *pillTitle = [NSString stringWithFormat:@"%@ %@",isExpanded ? @"▾" : @"▸",
+                                   subtasks.count > 99 ? @"99+" : @(subtasks.count).stringValue];
+            NSFont *pillFont = [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightMedium];
+            CGFloat pillWidth = MAX(32,ceil([pillTitle sizeWithAttributes:@{NSFontAttributeName:pillFont}].width)+12) + (showWaiting ? 14 : 0);
+            PanelSurface *pill = [[PanelSurface alloc] initWithFrame:NSMakeRect(titleEnd-pillWidth,(rowHeight-21)/2,pillWidth,21)];
+            titleEnd = NSMinX(pill.frame) - 2;
             NSColor *pillTint = (!self.showingHistory && subWaiting) ? NSColor.systemOrangeColor : NSColor.secondaryLabelColor;
             pill.fillColor = [pillTint colorWithAlphaComponent:(!self.showingHistory && subWaiting) ? 0.18 : 0.10];
             pill.layer.cornerRadius = 10;
             [row addSubview:pill];
-            NSString *pillTitle = [NSString stringWithFormat:@"%@ %lu", isExpanded ? @"▾" : @"▸", (unsigned long)subtasks.count];
             TaskButton *toggle = [TaskButton buttonWithTitle:pillTitle target:self action:@selector(toggleSubtasks:)];
             toggle.threadID = task[@"id"];
+            toggle.taskStatus = showWaiting ? @"waiting" : nil;
             toggle.bordered = NO;
             toggle.alignment = NSTextAlignmentCenter;
-            toggle.font = [NSFont monospacedDigitSystemFontOfSize:10.5 weight:NSFontWeightMedium];
-            toggle.contentTintColor = (!self.showingHistory && subWaiting) ? NSColor.systemOrangeColor : NSColor.secondaryLabelColor;
-            toggle.frame = NSMakeRect(0, 0, 38, 20);
-            NSString *subDetail = (!self.showingHistory && subRunning > 0)
-                ? [NSString stringWithFormat:@"（含 %ld 个进行中）", (long)subRunning]
-                : @"";
+            toggle.font = pillFont;
+            toggle.contentTintColor = (!self.showingHistory && subWaiting) ? StatusInk(@"waiting") : NSColor.secondaryLabelColor;
+            toggle.frame = pill.bounds;
+            NSString *subDetail = self.showingHistory ? @"" :
+                [NSString stringWithFormat:@"（待输入 %ld，已完成 %ld，进行中 %ld）",(long)subWaiting,(long)subtasks.count-subWaiting-subRunning,(long)subRunning];
             toggle.toolTip = [NSString stringWithFormat:@"%lu 个协同子任务%@，点击%@", (unsigned long)subtasks.count, subDetail, isExpanded ? @"收起" : @"展开"];
             toggle.accessibilityLabel = toggle.toolTip;
             [pill addSubview:toggle];
         }
+        open.frame = NSMakeRect(0,0,titleEnd,rowHeight);
+        [row addSubview:open];
         if (hasSource) {
-            NSImageView *source = [[NSImageView alloc] initWithFrame:NSMakeRect(rowWidth-28,7,20,20)];
+            NSImageView *source = [[NSImageView alloc] initWithFrame:NSMakeRect(rowWidth-22,(rowHeight-16)/2,16,16)];
             source.image = SourceIcon(task);
             source.imageScaling = NSImageScaleProportionallyUpOrDown;
             source.contentTintColor = NSColor.secondaryLabelColor;
@@ -1934,19 +1954,19 @@ static NSInteger SourceSortRank(NSDictionary *source) {
             flash.duration = 0.8;
             [row.layer addAnimation:flash forKey:@"completionHighlight"];
         }
-        y += 38;
+        y += TaskRowPitch;
         if (isExpanded) {
-            CGFloat childX = 18;
+            CGFloat childX = 16;
             CGFloat childWidth = rowWidth - childX;
-            PanelSurface *connector = [[PanelSurface alloc] initWithFrame:NSMakeRect(11, y - 4, 1.5, subtasks.count * 32 - 12)];
+            CGFloat childHeight = SubtaskRowPitch - 2;
+            PanelSurface *connector = [[PanelSurface alloc] initWithFrame:NSMakeRect(9,y-3,1.5,subtasks.count * SubtaskRowPitch - 11)];
             connector.fillColor = [NSColor.separatorColor colorWithAlphaComponent:0.45];
             connector.layer.cornerRadius = 0.75;
             [document addSubview:connector];
             for (NSDictionary *sub in subtasks) {
                 BOOL subNeedsInput = [sub[@"status"] isEqual:@"waiting"];
-                BOOL subCompleted = [sub[@"status"] isEqual:@"completed"];
-                NSColor *subColor = StatusColor(sub[@"status"]);
-                PanelSurface *subRow = [[PanelSurface alloc] initWithFrame:NSMakeRect(childX, y, childWidth, 28)];
+                NSColor *subColor = self.showingHistory ? NSColor.secondaryLabelColor : StatusColor(sub[@"status"]);
+                PanelSurface *subRow = [[PanelSurface alloc] initWithFrame:NSMakeRect(childX,y,childWidth,childHeight)];
                 subRow.fillColor = [subColor colorWithAlphaComponent:0.045];
                 subRow.layer.cornerRadius = 6;
                 NSMenu *subMenu = [NSMenu new];
@@ -1959,37 +1979,30 @@ static NSInteger SourceSortRank(NSDictionary *source) {
                     NSMenuItem *subResume = [subMenu addItemWithTitle:@"复制会话恢复命令" action:@selector(copyResume:) keyEquivalent:@""];
                     subResume.target = self; subResume.representedObject = sub[@"resume_command"];
                 }
+                BOOL canCopyChildID = [self addAntigravityCopyItemToMenu:subMenu task:sub];
                 subRow.menu = subMenu;
                 [document addSubview:subRow];
                 if (!self.showingHistory && subNeedsInput) {
                     ApplyWaitingRowAnimation(subRow, self.panel.effectiveAppearance);
                 }
-                PanelSurface *subDot = StatusDot(sub[@"status"], NSMakeRect(9, 11, 6, 6));
-                if (self.showingHistory) {
-                    subDot.fillColor = NSColor.tertiaryLabelColor;
-                    subDot.toolTip = @"历史协同子任务";
-                }
-                [subRow addSubview:subDot];
-                if (!self.showingHistory && subNeedsInput) {
-                    ApplyWaitingDotAnimation(subDot, self.panel.effectiveAppearance);
-                }
                 TaskButton *subOpen = [TaskButton buttonWithTitle:sub[@"title"] ?: @"协同子任务" target:self action:@selector(openTask:)];
                 subOpen.threadID = sub[@"id"];
                 subOpen.bordered = NO;
                 subOpen.alignment = NSTextAlignmentLeft;
-                subOpen.font = [NSFont systemFontOfSize:11 weight:NSFontWeightRegular];
-                subOpen.contentTintColor = NSColor.secondaryLabelColor;
+                subOpen.font = [NSFont systemFontOfSize:10.5 weight:NSFontWeightRegular];
+                subOpen.taskStatus = self.showingHistory ? nil : sub[@"status"];
                 BOOL subHasSource = [sub[@"source"] length] > 0;
-                subOpen.frame = NSMakeRect(20, 0, MAX(40, childWidth - (subHasSource ? 46 : 24)), 28);
+                subOpen.frame = NSMakeRect(0,0,childWidth-(subHasSource ? 24 : 5),childHeight);
                 subOpen.toolTip = [NSString stringWithFormat:@"协同子任务 · %@ · %@", sub[@"source"] ?: @"", sub[@"title"] ?: @""];
-                if ([sub[@"provider"] isEqual:@"antigravity"]) {
-                    subOpen.toolTip = [subOpen.toolTip stringByAppendingString:@"\n点击打开对应对话"];
+                if (canCopyChildID) {
+                    subOpen.toolTip = [subOpen.toolTip stringByAppendingString:@"\n点击打开对应对话，右键可复制会话 ID"];
                 }
+                if (subOpen.taskStatus) subOpen.toolTip = [NSString stringWithFormat:@"%@ · %@",StatusTitle(subOpen.taskStatus),subOpen.toolTip];
                 subOpen.menu = subMenu;
-                subOpen.accessibilityLabel = [NSString stringWithFormat:@"协同子任务，%@，%@", self.showingHistory ? @"历史" : subNeedsInput ? @"待输入" : (subCompleted ? @"已完成" : @"进行中"), subOpen.title];
+                subOpen.accessibilityLabel = [NSString stringWithFormat:@"协同子任务，%@，%@", self.showingHistory ? @"历史" : StatusTitle(subOpen.taskStatus), subOpen.title];
                 [subRow addSubview:subOpen];
                 if (subHasSource) {
-                    NSImageView *subSource = [[NSImageView alloc] initWithFrame:NSMakeRect(childWidth - 22, 6, 16, 16)];
+                    NSImageView *subSource = [[NSImageView alloc] initWithFrame:NSMakeRect(childWidth-20,(childHeight-14)/2,14,14)];
                     subSource.image = SourceIcon(sub);
                     subSource.imageScaling = NSImageScaleProportionallyUpOrDown;
                     subSource.contentTintColor = NSColor.secondaryLabelColor;
@@ -1998,7 +2011,7 @@ static NSInteger SourceSortRank(NSDictionary *source) {
                     subSource.accessibilityLabel = [NSString stringWithFormat:@"应用：%@", sub[@"source"]];
                     [subRow addSubview:subSource];
                 }
-                y += 32;
+                y += SubtaskRowPitch;
             }
             y += 2;
         }
@@ -2006,8 +2019,8 @@ static NSInteger SourceSortRank(NSDictionary *source) {
     if (hasMore) {
         TaskButton *more = [TaskButton buttonWithTitle:@"再显示 10 条" target:self action:@selector(loadMoreHistory:)];
         more.bordered = NO;
-        more.font = [NSFont systemFontOfSize:12];
-        more.frame = NSMakeRect(0,y,rowWidth,30);
+        more.font = [NSFont systemFontOfSize:11];
+        more.frame = NSMakeRect(0,y,rowWidth,TaskRowPitch-3);
         [document addSubview:more];
     }
 }

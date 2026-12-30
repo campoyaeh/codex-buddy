@@ -14,6 +14,13 @@ static BOOL IsHumanPartner(NSString *mascotID) {
 CGFloat ForemanStageHeightForMascot(NSString *mascotID) {
     return IsHumanPartner(mascotID) ? 100 : 62;
 }
+// The settings preview uses the original 360 pt stage. Scale only smaller hosts.
+static CGFloat StageScale(CGFloat width) {
+    return MIN(1, width / 360.0);
+}
+CGFloat ForemanStageHeightForWidth(NSString *mascotID, CGFloat width) {
+    return ceil(ForemanStageHeightForMascot(mascotID) * StageScale(width));
+}
 static NSArray<NSValue *> *MotionFrameRects(NSDictionary *spec) {
     NSUInteger columns=[spec[@"cols"] unsignedIntegerValue], rows=[spec[@"rows"] unsignedIntegerValue];
     NSArray *schedule=PartnerPlaybackSchedule(spec);
@@ -122,13 +129,24 @@ static id CacheFirstFrame(NSString *clip, id sheet, NSUInteger columns, NSUInteg
     }
     return self;
 }
+- (void)layoutActor {
+    CGFloat scale = StageScale(NSWidth(self.bounds));
+    CGFloat height = ForemanStageHeightForWidth(self.mascotID,NSWidth(self.bounds));
+    CGFloat width = height * 1.25;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _spriteLayer.frame = CGRectMake(MAX(2,61.75 * scale - width / 2),0,width,height);
+    [CATransaction commit];
+}
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    if (_spriteLayer) [self layoutActor];
+}
 - (void)setMascotID:(NSString *)mascotID {
     NSString *role = PartnerMotionCatalog()[mascotID ?: @""] ? mascotID : @"foreman";
     if ([_mascotID isEqual:role]) return;
     _mascotID = [role copy];
-    CGFloat height = ForemanStageHeightForMascot(role);
-    CGFloat width = height * 1.25;
-    _spriteLayer.frame = CGRectMake(MAX(2, 61.75 - width / 2), 0, width, height);
+    [self layoutActor];
     _poses = [[ForemanShuffleBag alloc] initWithCount:[PartnerMotionCatalog()[role] count] random:nil];
     _upcomingClip = nil;
     self.displayedClip = nil;
@@ -307,7 +325,8 @@ static id CacheFirstFrame(NSString *clip, id sheet, NSUInteger columns, NSUInteg
     [_spriteLayer addAnimation:frames forKey:@"frames"];
     if (self.legacyPatrol) {
         CAKeyframeAnimation *travel = [CAKeyframeAnimation animationWithKeyPath:@"position.x"];
-        travel.values = @[@61.75,@82,@82,@61.75,@40,@40,@61.75];
+        CGFloat s = StageScale(NSWidth(self.bounds));
+        travel.values = @[@(61.75*s),@(82*s),@(82*s),@(61.75*s),@(40*s),@(40*s),@(61.75*s)];
         travel.keyTimes = @[@0,@.22,@.28,@.5,@.72,@.78,@1];
         travel.calculationMode = kCAAnimationCubic;
         travel.duration = self.clipDuration*2; travel.beginTime = _clipStart; travel.repeatCount = HUGE_VALF;
@@ -320,12 +339,13 @@ static id CacheFirstFrame(NSString *clip, id sheet, NSUInteger columns, NSUInteg
     }
 }
 - (CGFloat)bubbleOriginX {
-    return MAX(127, CGRectGetMaxX(_spriteLayer.frame) + 12);
+    return MAX(ceil(127 * StageScale(NSWidth(self.bounds))), CGRectGetMaxX(_spriteLayer.frame) + 12);
 }
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     // A small speech bubble is the only opaque surface above the window.
-    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
+    CGFloat fontSize = StageScale(NSWidth(self.bounds)) < 1 ? 11 : 12;
+    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:fontSize weight:NSFontWeightMedium],
         NSForegroundColorAttributeName:PanelColor(0x34291C,0xF9F0DA,1)};
     CGFloat bubbleX = self.bubbleOriginX;
     CGFloat maxWidth = MAX(1,NSWidth(self.bounds)-bubbleX-24);
